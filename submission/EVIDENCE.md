@@ -113,3 +113,4 @@ python3 -I scripts/crosscheck.py
 - 真实浏览器：H2 3 帧/1 流/3 个时间线事件，单步到 2/3；HPACK 动态表显示 `x-test=one`；移动端溢出 0，控制台错误 0。
 - 修复：H2 `trace_frames` 方法调用与接口元数据、H2 预设 END_STREAM 标志、测试状态期望；HPACK 未使用 `mut` 警告。
 - 原始证据：`evidence/protocol-xray-browser.json`、`protocol-xray-desktop.png`、`protocol-xray-mobile.png`。
+- 最终提交 clean clone：update/check/test 32/32/native/WASM/Node 14/14/crosscheck 5/5 全部通过。
