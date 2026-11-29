@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoonHTTP — 浏览器帧检查器</title>
+  <style>
+    :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;padding:32px;font:16px/1.6 system-ui,sans-serif;background:#08111f;color:#e8eefc}main{max-width:920px;margin:auto}h1{margin:8px 0}.badge{color:#71e2bd;font-size:14px;letter-spacing:.04em}.card{margin-top:24px;padding:22px;border:1px solid #36507f;border-radius:16px;background:#111a30}label{display:block;margin:8px 0;color:#b9c8e8}input,button{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #36507f;background:#0b1224;color:#e8eefc}input{width:100%;margin:6px 0 12px}button{background:#6c8cff;color:#07102a;border:0;font-weight:700;cursor:pointer;margin-right:8px}pre{white-space:pre-wrap;color:#a9bce0;max-height:480px;overflow:auto}.hint{color:#8fa4c9;font-size:14px}
+  </style>
+</head>
+<body><main>
+  <span class="badge">纯 MoonBit · HTTP/1.1 · HPACK · HTTP/2</span>
+  <h1>MoonHTTP 浏览器帧检查器</h1>
+  <p>把抓包得到的十六进制字节粘贴到下方。解析在 MoonBit WASM 核心中执行，不依赖浏览器直接创建 TCP/TLS 连接。</p>
+  <div class="card">
+    <label for="hex">十六进制字节</label>
+    <input id="hex" value="000006040000000000000300000001" spellcheck="false">
+    <button id="h2">解析 H2 帧</button>
+    <button id="h1">解析 H1 请求</button>
+    <pre id="output">就绪</pre>
+    <p class="hint">H2 示例是 SETTINGS(MAX_FRAME_SIZE=16384)。H1 示例：474554202f20485454502f312e310d0a486f73743a20610d0a0d0a</p>
+  </div>
+</main>
+<script type="module">
+  import { createRuntime } from "./runtime.mjs";
+  const module = await WebAssembly.compile(await (await fetch("./main.wasm")).arrayBuffer());
+  const runtime = createRuntime(module);
+  const output = document.querySelector("#output");
+  const run = (kind) => {
+    try {
+      const result = runtime.run(["moonhttp-web", kind, document.querySelector("#hex").value.trim()]);
+      output.textContent = result.stdout + result.stderr;
+    } catch (error) {
+      output.textContent = String(error);
+    }
+  };
+  document.querySelector("#h2").addEventListener("click", () => run("h2"));
+  document.querySelector("#h1").addEventListener("click", () => run("h1"));
+</script>
+</body></html>

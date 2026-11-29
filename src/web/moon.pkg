@@ -1,0 +1,8 @@
+import {
+  "MoonBitNine/moonhttp/src/h1" @h1,
+  "MoonBitNine/moonhttp/src/h2" @h2,
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")
