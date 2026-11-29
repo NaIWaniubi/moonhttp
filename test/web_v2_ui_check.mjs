@@ -37,17 +37,17 @@ const h2Frames = {
     frame_count: 3,
     frames: [
       { index: 0, offset: 0, type: "SETTINGS", flags: 0, stream_id: 0, length: 0, payload_preview: "", payload_hex: "" },
-      { index: 1, offset: 9, type: "HEADERS", flags: 5, stream_id: 1, length: 2, payload_preview: "8286", payload_hex: "8286" },
+      { index: 1, offset: 9, type: "HEADERS", flags: 4, stream_id: 1, length: 2, payload_preview: "8286", payload_hex: "8286" },
       { index: 2, offset: 20, type: "DATA", flags: 1, stream_id: 1, length: 2, payload_preview: "ok", payload_hex: "6f6b" },
     ],
     trace: [
       { index: 0, type: "SETTINGS", stream_id: 0, events: [], before: { connection: "open", send_window: 65535, recv_window: 65535, streams: [] }, after: { connection: "open", send_window: 65535, recv_window: 65535, streams: [] } },
-      { index: 1, type: "HEADERS", stream_id: 1, events: [{ kind: "headers", detail: ":method=GET; :path=/" }], before: { connection: "open", send_window: 65535, recv_window: 65535, streams: [] }, after: { connection: "open", send_window: 65535, recv_window: 65535, streams: [{ id: 1, state: "half-closed-remote", send_window: 65535, recv_window: 65535 }] } },
-      { index: 2, type: "DATA", stream_id: 1, events: [{ kind: "data", detail: "2 bytes" }], before: { connection: "open", send_window: 65535, recv_window: 65535, streams: [{ id: 1, state: "half-closed-remote", send_window: 65535, recv_window: 65535 }] }, after: { connection: "open", send_window: 65535, recv_window: 65533, streams: [{ id: 1, state: "closed", send_window: 65535, recv_window: 65533 }] } },
+      { index: 1, type: "HEADERS", stream_id: 1, events: [{ kind: "headers", detail: ":method=GET; :path=/" }], before: { connection: "open", send_window: 65535, recv_window: 65535, streams: [] }, after: { connection: "open", send_window: 65535, recv_window: 65535, streams: [{ id: 1, state: "open", send_window: 65535, recv_window: 65535 }] } },
+      { index: 2, type: "DATA", stream_id: 1, events: [{ kind: "data", detail: "2 bytes" }], before: { connection: "open", send_window: 65535, recv_window: 65535, streams: [{ id: 1, state: "open", send_window: 65535, recv_window: 65535 }] }, after: { connection: "open", send_window: 65533, recv_window: 65533, streams: [{ id: 1, state: "half-closed-remote", send_window: 65535, recv_window: 65533 }] } },
     ],
     settings: [],
     connection: { state: "open", send_window: 65535, recv_window: 65533 },
-    streams: [{ id: 1, state: "closed", send_window: 65535, recv_window: 65533 }],
+    streams: [{ id: 1, state: "half-closed-remote", send_window: 65535, recv_window: 65533 }],
   },
   error: null,
 };
@@ -99,7 +99,7 @@ test("H2 多帧视图保留逐帧 trace、流状态与窗口", () => {
   const view = buildView(h2Frames);
   assert.equal(view.frames.length, 3);
   assert.equal(view.timeline.length, 3);
-  assert.equal(view.streams[0].state, "closed");
+  assert.equal(view.streams[0].state, "half-closed-remote");
   assert.equal(view.connection.recv_window, 65533);
   assert.equal(view.timeline[2].after.streams[0].recv_window, 65533);
 });
@@ -111,6 +111,24 @@ test("HPACK 动态表视图展示前后快照与 indexed/literal 事件", () => 
   assert.equal(view.dynamicAfter[0].index, 62);
   assert.deepEqual(view.events.map((event) => event.kind), ["literal", "indexed"]);
   assert.equal(view.tableSize, 4096);
+});
+
+test("HPACK 编码路径不插入空 hex 参数", () => {
+  let captured = null;
+  const runtime = {
+    run(argv) {
+      captured = argv;
+      return { stdout: JSON.stringify({ protocol: PROTOCOL, kind: "hpack" }), stderr: "", exitCode: 0 };
+    },
+  };
+  runXray(runtime, "hpack-encode", "", [":method=GET", "x-test=one"]);
+  assert.deepEqual(captured, [
+    "moonhttp-web",
+    "xray",
+    "hpack-encode",
+    ":method=GET",
+    "x-test=one",
+  ]);
 });
 
 test("畸形输入错误模型保留 code、message 与 offset", () => {

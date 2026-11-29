@@ -39,7 +39,7 @@ pub(all) enum Event {
   Data(Int, Bytes)
   Reset(Int, Int)
   GoAway(Int, Int, Bytes)
-  Settings(Array[(Int, Int)])
+  Settings(Array[(Int, UInt32)])
   WindowUpdate(Int, Int)
 } derive(Eq, Debug)
 
@@ -79,7 +79,7 @@ pub(all) struct FrameTrace {
   before : ConnectionSnapshot
   after : ConnectionSnapshot
   events : Array[Event]
-  settings : Array[(Int, Int)]
+  settings : Array[(Int, UInt32)]
 } derive(Eq, Debug)
 
 pub(all) struct H2Issue {
@@ -159,6 +159,13 @@ fn read_u32(data : Bytes, offset : Int) -> Int {
   data[offset + 3].to_int()
 }
 
+fn read_u32_unsigned(data : Bytes, offset : Int) -> UInt32 {
+  (data[offset].to_int().reinterpret_as_uint() << 24) |
+  (data[offset + 1].to_int().reinterpret_as_uint() << 16) |
+  (data[offset + 2].to_int().reinterpret_as_uint() << 8) |
+  data[offset + 3].to_int().reinterpret_as_uint()
+}
+
 fn write_u32(out : Array[Byte], value : Int) -> Unit {
   out.push(((value >> 24) & 0xFF).to_byte())
   out.push(((value >> 16) & 0xFF).to_byte())
@@ -229,11 +236,11 @@ pub fn encode_frame(frame : Frame) -> Bytes {
   Bytes::from_array(out[:])
 }
 
-pub fn encode_settings(settings : Array[(Int, Int)]) -> Bytes {
+pub fn encode_settings(settings : Array[(Int, UInt32)]) -> Bytes {
   let out : Array[Byte] = []
   for (id, value) in settings {
     write_u16(out, id)
-    write_u32(out, value)
+    write_u32(out, value.reinterpret_as_int())
   }
   Bytes::from_array(out[:])
 }
@@ -243,15 +250,15 @@ fn write_u16(out : Array[Byte], value : Int) -> Unit {
   out.push((value & 0xFF).to_byte())
 }
 
-pub fn parse_settings(frame : Frame) -> Array[(Int, Int)] raise H2Error {
+pub fn parse_settings(frame : Frame) -> Array[(Int, UInt32)] raise H2Error {
   if frame.kind != Settings || frame.stream_id != 0 || frame.payload.length() % 6 != 0 {
     raise H2Error::InvalidSettings
   }
-  let settings : Array[(Int, Int)] = []
+  let settings : Array[(Int, UInt32)] = []
   let mut pos = 0
   while pos < frame.payload.length() {
     let id = (frame.payload[pos].to_int() << 8) | frame.payload[pos + 1].to_int()
-    let value = read_u32(frame.payload, pos + 2)
+    let value = read_u32_unsigned(frame.payload, pos + 2)
     settings.push((id, value))
     pos += 6
   }
@@ -389,7 +396,7 @@ pub fn Connection::trace_frames(self : Connection, data : Bytes) -> H2Diagnostic
       }
       }
     }
-    let settings : Array[(Int, Int)] = if frame.kind == Settings {
+    let settings : Array[(Int, UInt32)] = if frame.kind == Settings {
       parse_settings(frame) catch { _ => [] }
     } else {
       []
@@ -505,7 +512,7 @@ fn Connection::handle_continuation(self : Connection, frame : Frame) -> Array[Ev
 
 fn Connection::handle_data(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
   let stream = Connection::require_stream(self, frame.stream_id)
-  if stream.state == Closed || stream.state == HalfClosedLocal {
+  if stream.state != Open && stream.state != HalfClosedLocal {
     raise H2Error::InvalidStream
   }
   let payload = unpadded_payload(frame)
@@ -519,14 +526,16 @@ fn Connection::handle_data(self : Connection, frame : Frame) -> Array[Event] rai
   [Data(frame.stream_id, payload)]
 }
 
-fn Connection::apply_settings(self : Connection, settings : Array[(Int, Int)]) -> Unit raise H2Error {
+fn Connection::apply_settings(self : Connection, settings : Array[(Int, UInt32)]) -> Unit raise H2Error {
   let mut new_initial = self.initial_window_size
   for (id, value) in settings {
     if id == 1 {
-      if value > 16_777_215 { raise H2Error::InvalidSettings }
-      self.peer_max_frame_size = value.max(16_384)
+      if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
+      self.peer_max_frame_size = value.reinterpret_as_int()
+    } else if id == 2 {
+      if value > 1U { raise H2Error::InvalidSettings }
     } else if id == 4 {
-      if value > 0x7FFF_FFFF { raise H2Error::InvalidSettings }
+      if value > 0x7FFF_FFFFU { raise H2Error::InvalidSettings }
       let next = value.to_int64()
       let delta = next - new_initial
       for (_, stream) in self.streams {
@@ -538,7 +547,9 @@ fn Connection::apply_settings(self : Connection, settings : Array[(Int, Int)]) -
       }
       new_initial = next
     } else if id == 5 {
-      if value > 16_384 { raise H2Error::InvalidSettings }
+      () // SETTINGS_MAX_CONCURRENT_STREAMS accepts any UInt32.
+    } else if id == 6 {
+      () // SETTINGS_MAX_HEADER_LIST_SIZE accepts any UInt32.
     }
   }
   self.initial_window_size = new_initial

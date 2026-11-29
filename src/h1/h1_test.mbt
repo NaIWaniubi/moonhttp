@@ -35,6 +35,34 @@ test "zero content length still conflicts with transfer encoding" {
   fail("TE plus CL accepted")
 }
 
+test "transfer encoding requires chunked as the final coding" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("non-final chunked transfer coding accepted")
+}
+
+test "transfer encoding combines repeated fields in order" {
+  let accepted = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let (request, _) = @h1.parse_request(accepted)
+  assert_eq(request.body.to_array(), b"x".to_array())
+
+  let rejected = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: gzip\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(rejected) catch { _ => return () }
+  fail("repeated transfer encoding with non-final chunked accepted")
+}
+
+test "transfer coding token must match chunked exactly" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: xchunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("chunked substring accepted as a transfer coding")
+}
+
+test "repeated transfer encoding still conflicts with content length" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\nContent-Length: 1\r\n\r\nx"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("repeated TE plus CL accepted")
+}
+
 test "invalid chunk trailer is rejected" {
   let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nNot-A-Trailer\r\n\r\n") catch { _ => return () }
   fail("invalid trailer accepted")

@@ -11,7 +11,7 @@ import {
 // Values
 pub fn encode_frame(Frame) -> Bytes
 
-pub fn encode_settings(Array[(Int32, Int32)]) -> Bytes
+pub fn encode_settings(Array[(Int32, UInt32)]) -> Bytes
 
 pub let flag_ack : Int32
 
@@ -25,7 +25,7 @@ pub let flag_priority : Int32
 
 pub fn parse_frame(Bytes) -> (Frame, Int32) raise H2Error
 
-pub fn parse_settings(Frame) -> Array[(Int32, Int32)] raise H2Error
+pub fn parse_settings(Frame) -> Array[(Int32, UInt32)] raise H2Error
 
 // Errors
 pub(all) suberror H2Error {
@@ -89,7 +89,7 @@ pub(all) enum Event {
   Data(Int32, Bytes)
   Reset(Int32, Int32)
   GoAway(Int32, Int32, Bytes)
-  Settings(Array[(Int32, Int32)])
+  Settings(Array[(Int32, UInt32)])
   WindowUpdate(Int32, Int32)
 } derive(Eq, @debug.Debug)
 pub fn Event::equal(Self, Self) -> Bool
@@ -127,7 +127,7 @@ pub(all) struct FrameTrace {
   before : ConnectionSnapshot
   after : ConnectionSnapshot
   events : Array[Event]
-  settings : Array[(Int32, Int32)]
+  settings : Array[(Int32, UInt32)]
 } derive(Eq, @debug.Debug)
 pub fn FrameTrace::equal(Self, Self) -> Bool
 pub fn FrameTrace::not_equal(Self, Self) -> Bool

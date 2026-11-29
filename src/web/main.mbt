@@ -79,7 +79,7 @@ fn headers_json(headers : Array[@h1.Header]) -> Json {
   Json::array(values)
 }
 
-fn settings_json(settings : Array[(Int, Int)]) -> Json {
+fn settings_json(settings : Array[(Int, UInt32)]) -> Json {
   Json::array(settings.map(fn(pair) {
     Json::array([@json.to_json(pair.0), @json.to_json(pair.1)])
   }))
@@ -242,7 +242,7 @@ fn h2_trace_json(trace : @h2.FrameTrace) -> Json {
 }
 
 fn h2_result_json(report : @h2.H2Diagnostic) -> Json {
-  let all_settings : Array[(Int, Int)] = []
+  let all_settings : Array[(Int, UInt32)] = []
   for trace in report.trace {
     for setting in trace.settings { all_settings.push(setting) }
   }

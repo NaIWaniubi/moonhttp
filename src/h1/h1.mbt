@@ -129,6 +129,42 @@ fn get_header(headers : Array[Header], name : String) -> String? {
   None
 }
 
+fn get_combined_header(headers : Array[Header], name : String) -> String? {
+  let out = StringBuilder::StringBuilder()
+  let mut found = false
+  for header in headers {
+    if header.name.to_lower() == name.to_lower() {
+      if found { out.write_char(',') }
+      out.write_string(header.value)
+      found = true
+    }
+  }
+  if found { Some(out.to_string()) } else { None }
+}
+
+fn parse_transfer_codings(value : String) -> Array[String] raise HttpError {
+  let codings : Array[String] = []
+  for part in value.split(",").to_array() {
+    let trimmed = part.trim().to_owned()
+    let coding = match trimmed.split_once(";") {
+      Some((token, _)) => token.trim().to_owned()
+      None => trimmed
+    }
+    if coding.to_array().length() == 0 || !header_name_valid(coding) {
+      raise HttpError::InvalidHeader
+    }
+    codings.push(coding.to_lower())
+  }
+  codings
+}
+
+fn transfer_codings(headers : Array[Header]) -> Array[String] raise HttpError {
+  match get_combined_header(headers, "transfer-encoding") {
+    Some(value) => parse_transfer_codings(value)
+    None => []
+  }
+}
+
 fn has_header(headers : Array[Header], name : String) -> Bool {
   for header in headers {
     if header.name.to_lower() == name.to_lower() { return true }
@@ -217,9 +253,9 @@ fn locate_issue(data : Bytes, error : HttpError) -> Int {
 }
 
 fn body_framing(headers : Array[Header]) -> String {
-  match get_header(headers, "transfer-encoding") {
-    Some(value) if value.to_lower().contains("chunked") => return "chunked"
-    _ => ()
+  let codings = transfer_codings(headers) catch { _ => return "unknown" }
+  if codings.length() > 0 {
+    return if codings[codings.length() - 1] == "chunked" { "chunked" } else { "unknown" }
   }
   if has_header(headers, "content-length") { return "content-length" }
   "none"
@@ -292,14 +328,19 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
 }
 
 fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, Int) raise HttpError {
-  let transfer = get_header(headers, "transfer-encoding")
+  let transfer = get_combined_header(headers, "transfer-encoding")
   let length = content_length(headers)
   if transfer is Some(_) && get_header(headers, "content-length") is Some(_) {
     raise HttpError::ConflictingFraming
   }
   match transfer {
-    Some(value) if value.to_lower().contains("chunked") => decode_chunked(data, start)
-    Some(_) => raise HttpError::InvalidHeader
+    Some(value) => {
+      let codings = parse_transfer_codings(value)
+      if codings.length() == 0 || codings[codings.length() - 1] != "chunked" {
+        raise HttpError::InvalidHeader
+      }
+      decode_chunked(data, start)
+    }
     None => {
       if start + length > data.length() { raise HttpError::Truncated }
       (data.get_view(start=start, end=start + length).unwrap().to_owned(), start + length)

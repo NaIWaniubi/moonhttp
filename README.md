@@ -92,7 +92,7 @@ node test/web_node_check.mjs
 
 | 检查 | 结果 |
 |---|---|
-| MoonBit 测试 | **32/32** |
+| MoonBit 测试 | **39/39** |
 | python-hpack 双向对拍 | Huffman/raw/Never-Indexed/表大小更新通过 |
 | hyperframe H2 帧对拍 | SETTINGS/DATA/PING/WINDOW_UPDATE 通过 |
 | Python `http.client` H1 响应对拍 | 通过 |

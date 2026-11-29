@@ -114,3 +114,12 @@ python3 -I scripts/crosscheck.py
 - 修复：H2 `trace_frames` 方法调用与接口元数据、H2 预设 END_STREAM 标志、测试状态期望；HPACK 未使用 `mut` 警告。
 - 原始证据：`evidence/protocol-xray-browser.json`、`protocol-xray-desktop.png`、`protocol-xray-mobile.png`。
 - 最终提交 clean clone：update/check/test 32/32/native/WASM/Node 14/14/crosscheck 5/5 全部通过。
+
+## 最终 critic 整改（2026-11-30）
+
+- HTTP/2 DATA 仅允许 `Open` / `HalfClosedLocal`，拒绝 `HalfClosedRemote` / `Closed`；修正原有错误 fixture。
+- SETTINGS 值按 `UInt32` 读取，严格校验 `MAX_FRAME_SIZE`、`ENABLE_PUSH`、`INITIAL_WINDOW_SIZE`，完整保留其他 u32 设置范围。
+- Transfer-Encoding 合并重复字段并按 coding token 解析，仅接受最终 coding 为 `chunked`；TE+CL 仍拒绝。
+- 浏览器 HPACK 编码路径不再插入空 hex 参数。
+- 主线程串行复验：check 通过；MoonBit 39/39；native/WASM 109,149 字节；Node 15/15；外部对拍 5/5。
+- 原始日志：`evidence/review-fix-gates.log`。

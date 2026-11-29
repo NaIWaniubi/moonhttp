@@ -1,3 +1,46 @@
+fn headers_frame(stream_id : Int, end_stream : Bool) -> @h2.Frame {
+  let encoder = @hpack.Encoder::new(4096)
+  let block = @hpack.encode(encoder, [
+    { name: ":method", value: "GET" },
+    { name: ":path", value: "/" },
+  ])
+  {
+    kind: @h2.FrameType::Headers,
+    flags: if end_stream { 0x05 } else { 0x04 },
+    stream_id,
+    payload: block,
+  }
+}
+
+fn data_frame(stream_id : Int, payload : Bytes, end_stream : Bool) -> @h2.Frame {
+  { kind: @h2.FrameType::Data, flags: if end_stream { 0x01 } else { 0 }, stream_id, payload }
+}
+
+fn settings_frame(id : Int, value : UInt32) -> @h2.Frame {
+  { kind: @h2.FrameType::Settings, flags: 0, stream_id: 0, payload: @h2.encode_settings([(id, value)]) }
+}
+
+fn assert_invalid_stream(connection : @h2.Connection, frame : @h2.Frame) -> Unit raise {
+  let _ = connection.handle_frame(frame) catch { error =>
+    {
+      assert_eq(error, @h2.H2Error::InvalidStream)
+      return ()
+    }
+  }
+  fail("DATA accepted in an invalid stream state")
+}
+
+fn assert_invalid_settings(frame : @h2.Frame) -> Unit raise {
+  let connection = @h2.Connection::new(false)
+  let _ = connection.handle_frame(frame) catch { error =>
+    {
+      assert_eq(error, @h2.H2Error::InvalidSettings)
+      return ()
+    }
+  }
+  fail("out-of-range SETTINGS value accepted")
+}
+
 test "HTTP/2 frame header roundtrips and preserves pipeline bytes" {
   let frame : @h2.Frame = { kind: @h2.FrameType::Data, flags: 0x01, stream_id: 3, payload: b"abc" }
   let encoded = @h2.encode_frame(frame)
@@ -60,12 +103,65 @@ test "HTTP/2 receives HEADERS and DATA as ordered events" {
     { name: ":method", value: "GET" },
     { name: ":path", value: "/" },
   ])
-  let headers : @h2.Frame = { kind: @h2.FrameType::Headers, flags: 0x05, stream_id: 1, payload: block }
+  let headers : @h2.Frame = { kind: @h2.FrameType::Headers, flags: 0x04, stream_id: 1, payload: block }
   let header_events = connection.handle_frame(headers)
   assert_eq(header_events.length(), 1)
   let data : @h2.Frame = { kind: @h2.FrameType::Data, flags: 0x01, stream_id: 1, payload: b"ok" }
   let data_events = connection.handle_frame(data)
   assert_eq(data_events.length(), 1)
+}
+
+test "HTTP/2 DATA is accepted only in Open or HalfClosedLocal state" {
+  let open = @h2.Connection::new(false)
+  let open_id = open.open_stream(([] : Array[@h1.Header]))
+  assert_eq(open.handle_frame(data_frame(open_id, b"a", false)).length(), 1)
+
+  let local_conn = @h2.Connection::new(false)
+  let local_id = local_conn.open_stream(([] : Array[@h1.Header]))
+  let _ = local_conn.send_data(local_id, b"", true)
+  assert_eq(local_conn.snapshot().streams[0].state, @h2.StreamState::HalfClosedLocal)
+  assert_eq(local_conn.handle_frame(data_frame(local_id, b"b", true)).length(), 1)
+  assert_eq(local_conn.snapshot().streams[0].state, @h2.StreamState::Closed)
+
+  let remote = @h2.Connection::new(false)
+  let _ = remote.handle_frame(headers_frame(1, true))
+  assert_eq(remote.snapshot().streams[0].state, @h2.StreamState::HalfClosedRemote)
+  assert_invalid_stream(remote, data_frame(1, b"c", false))
+
+  let closed = @h2.Connection::new(false)
+  let closed_id = closed.open_stream(([] : Array[@h1.Header]))
+  let _ = closed.send_data(closed_id, b"", true)
+  let _ = closed.handle_frame(data_frame(closed_id, b"d", true))
+  assert_invalid_stream(closed, data_frame(closed_id, b"e", false))
+}
+
+test "HTTP/2 SETTINGS preserves unsigned 32-bit values" {
+  let frame = settings_frame(6, 0xFFFF_FFFFU)
+  let settings = @h2.parse_settings(frame)
+  assert_eq(settings.length(), 1)
+  assert_eq(settings[0].0, 6)
+  assert_eq(settings[0].1.to_int64(), 4_294_967_295L)
+
+  let connection = @h2.Connection::new(false)
+  let events = connection.handle_frame(frame)
+  assert_eq(events.length(), 1)
+  match events[0] {
+    @h2.Event::Settings(values) => assert_eq(values[0].1.to_int64(), 4_294_967_295L)
+    _ => fail("missing SETTINGS event")
+  }
+}
+
+test "HTTP/2 SETTINGS rejects out-of-range known values" {
+  let invalid : Array[(Int, UInt32)] = [
+    (1, 16_383U),
+    (1, 16_777_216U),
+    (1, 0x8000_0000U),
+    (2, 2U),
+    (4, 0x8000_0000U),
+  ]
+  for (id, value) in invalid {
+    assert_invalid_settings(settings_frame(id, value))
+  }
 }
 
 test "HTTP/2 assembles header blocks across CONTINUATION frames" {

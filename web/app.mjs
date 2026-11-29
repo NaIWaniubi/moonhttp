@@ -33,7 +33,10 @@ export function normalizeHex(input) {
 }
 
 export function runXray(runtime, kind, hex, extraArgs = []) {
-  const result = runtime.run(["moonhttp-web", "xray", kind, normalizeHex(hex), ...extraArgs]);
+  const argv = ["moonhttp-web", "xray", kind];
+  if (kind !== "hpack-encode") argv.push(normalizeHex(hex));
+  argv.push(...extraArgs);
+  const result = runtime.run(argv);
   if (result.stderr) throw new Error(result.stderr);
   const report = JSON.parse(result.stdout);
   if (report.protocol !== PROTOCOL) {
