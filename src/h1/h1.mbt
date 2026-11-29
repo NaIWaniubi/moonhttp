@@ -144,6 +144,7 @@ fn get_combined_header(headers : Array[Header], name : String) -> String? {
 
 fn parse_transfer_codings(value : String) -> Array[String] raise HttpError {
   let codings : Array[String] = []
+  let mut chunked_count = 0
   for part in value.split(",").to_array() {
     let trimmed = part.trim().to_owned()
     let coding = match trimmed.split_once(";") {
@@ -153,7 +154,12 @@ fn parse_transfer_codings(value : String) -> Array[String] raise HttpError {
     if coding.to_array().length() == 0 || !header_name_valid(coding) {
       raise HttpError::InvalidHeader
     }
-    codings.push(coding.to_lower())
+    let normalized = coding.to_lower()
+    if normalized == "chunked" { chunked_count += 1 }
+    codings.push(normalized)
+  }
+  if codings.length() == 0 || chunked_count != 1 || codings[codings.length() - 1] != "chunked" {
+    raise HttpError::InvalidHeader
   }
   codings
 }
@@ -335,10 +341,7 @@ fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, In
   }
   match transfer {
     Some(value) => {
-      let codings = parse_transfer_codings(value)
-      if codings.length() == 0 || codings[codings.length() - 1] != "chunked" {
-        raise HttpError::InvalidHeader
-      }
+      let _ = parse_transfer_codings(value)
       decode_chunked(data, start)
     }
     None => {

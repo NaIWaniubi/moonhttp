@@ -41,6 +41,42 @@ test "transfer encoding requires chunked as the final coding" {
   fail("non-final chunked transfer coding accepted")
 }
 
+test "duplicate chunked in one transfer encoding field is rejected" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked, chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("duplicate chunked transfer coding accepted")
+}
+
+test "duplicate chunked across transfer encoding fields is rejected" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: gzip, chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("duplicate chunked transfer coding across fields accepted")
+}
+
+test "duplicate chunked is rejected case-insensitively" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: ChUnKeD, cHuNkEd\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("case-insensitive duplicate chunked transfer coding accepted")
+}
+
+test "duplicate chunked with transfer coding parameters is rejected" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip; level=1, chunked; foo=bar, deflate; mode=x, CHUNKED; baz=qux\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("duplicate parameterized chunked transfer coding accepted")
+}
+
+test "mixed-case parameterized chunked is accepted once as the final coding" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: GZip; level=1, ChUnKeD; foo=bar\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let (request, _) = @h1.parse_request(data)
+  assert_eq(request.body.to_array(), b"x".to_array())
+}
+
+test "parameterized non-chunked final transfer coding is rejected" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked; foo=bar, gzip; level=1\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("parameterized non-chunked final transfer coding accepted")
+}
+
 test "transfer encoding combines repeated fields in order" {
   let accepted = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
   let (request, _) = @h1.parse_request(accepted)

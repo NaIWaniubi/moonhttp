@@ -123,3 +123,8 @@ python3 -I scripts/crosscheck.py
 - 浏览器 HPACK 编码路径不再插入空 hex 参数。
 - 主线程串行复验：check 通过；MoonBit 39/39；native/WASM 109,149 字节；Node 15/15；外部对拍 5/5。
 - 原始日志：`evidence/review-fix-gates.log`。
+
+### 重复 chunked 最终复核补修
+
+- Transfer-Encoding 要求 `chunked` 恰好出现一次且位于最后；覆盖单字段、多字段、大小写与参数化重复。
+- 主线程复验：MoonBit 45/45、native/WASM 109,139 字节、Node 15/15、外部对拍 5/5。
