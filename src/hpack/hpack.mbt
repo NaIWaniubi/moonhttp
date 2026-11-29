@@ -165,8 +165,30 @@ fn read_integer(data : Bytes, pos : Int, prefix_bits : Int) -> (Int, Int) raise 
 
 fn write_string(out : Array[Byte], value : String) -> Unit {
   let bytes = @utf8.encode(value)
-  write_integer(out, bytes.length(), 7, 0)
-  for byte in bytes.iter() { out.push(byte) }
+  let payload : Array[Byte] = []
+  let mut accumulator = 0
+  let mut bits = 0
+  for byte in bytes.iter() {
+    let symbol = byte.to_int()
+    let code = huffman_codes[symbol]
+    let length = huffman_lengths[symbol]
+    for i in 0..<length {
+      accumulator = (accumulator << 1) | ((code >> (length - 1 - i)) & 1)
+      bits += 1
+      if bits == 8 {
+        payload.push(accumulator.to_byte())
+        accumulator = 0
+        bits = 0
+      }
+    }
+  }
+  if bits > 0 {
+    let padding = 8 - bits
+    let padded = (accumulator << padding) | ((1 << padding) - 1)
+    payload.push(padded.to_byte())
+  }
+  write_integer(out, payload.length(), 7, 0x80)
+  for byte in payload.iter() { out.push(byte) }
 }
 
 fn decode_huffman(data : Bytes, start : Int, length : Int) -> String raise HpackError {
