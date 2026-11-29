@@ -23,6 +23,32 @@ fn hex(data : Bytes) -> String {
   out.to_string()
 }
 
+fn nibble(char : Char) -> Int? {
+  let value = char.to_int()
+  if value >= 48 && value <= 57 { Some(value - 48) } else if value >= 97 && value <= 102 {
+    Some(value - 87)
+  } else if value >= 65 && value <= 70 {
+    Some(value - 55)
+  } else {
+    None
+  }
+}
+
+fn decode_hex(text : String) -> Bytes? {
+  let chars = text.to_array()
+  if chars.length() % 2 != 0 { return None }
+  let out : Array[Byte] = []
+  let mut i = 0
+  while i < chars.length() {
+    match (nibble(chars[i]), nibble(chars[i + 1])) {
+      (Some(high), Some(low)) => out.push(((high << 4) | low).to_byte())
+      _ => return None
+    }
+    i += 2
+  }
+  Some(Bytes::from_array(out[:]))
+}
+
 fn headers_json(headers : Array[@h1.Header]) -> Json {
   let values = headers.map(fn(header) {
     let fields : Map[String, Json] = Map([])
@@ -95,6 +121,30 @@ fn command_h2(args : Array[String]) -> Unit {
   println(Json::array(frames).stringify(indent=2))
 }
 
+fn command_hpack(args : Array[String]) -> Unit {
+  if args[1] == "hpack-decode" {
+    if args.length() != 3 { fail("usage: moonhttp hpack-decode HEX"); return }
+    let data = match decode_hex(args[2]) {
+      Some(data) => data
+      None => { fail("invalid hex input"); return }
+    }
+    let decoder = @hpack.Decoder::new(4096)
+    let headers = @hpack.decode(decoder, data) catch { error => { fail(error.to_string()); return } }
+    println(headers_json(headers).stringify(indent=2))
+  } else {
+    if args.length() < 3 { fail("usage: moonhttp hpack-encode NAME=VALUE..."); return }
+    let headers : Array[@h1.Header] = []
+    for item in args[2:] {
+      match item.split_once("=") {
+        Some((name, value)) => headers.push({ name: name.to_owned(), value: value.to_owned() })
+        None => { fail("header must be NAME=VALUE"); return }
+      }
+    }
+    let encoder = @hpack.Encoder::new(4096)
+    println(hex(@hpack.encode(encoder, headers)))
+  }
+}
+
 fn positive_option(args : Array[String], name : String, default : Int) -> Int? {
   match option(args, name) {
     None => Some(default)
@@ -149,14 +199,15 @@ fn command_bench(args : Array[String]) -> Unit {
 fn main {
   let args = @env.args()
   if args.length() < 2 {
-    fail("usage: moonhttp h1-parse FILE [--response] | h2-frames FILE | bench [--streams N] [--bytes N]")
+    fail("usage: moonhttp h1-parse FILE [--response] | h2-frames FILE | hpack-encode NAME=VALUE... | hpack-decode HEX | bench [--streams N] [--bytes N]")
     return
   }
   match args[1] {
     "h1-parse" => command_h1(args)
     "h2-frames" => command_h2(args)
+    "hpack-encode" | "hpack-decode" => command_hpack(args)
     "bench" => command_bench(args)
-    "--help" | "-h" => println("moonhttp h1-parse|h2-frames|bench")
+    "--help" | "-h" => println("moonhttp h1-parse|h2-frames|hpack-encode|hpack-decode|bench")
     _ => fail("unknown command: " + args[1])
   }
 }
