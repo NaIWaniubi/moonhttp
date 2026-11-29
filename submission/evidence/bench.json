@@ -1,0 +1,59 @@
+{
+  "streams": 64,
+  "bytes_per_stream": 1048576,
+  "frames_per_run": 4096,
+  "runs": 7,
+  "median_elapsed_us": 21569.3,
+  "median_frames_per_second": 189899.5331327396,
+  "samples": [
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 21203.4,
+      "frames_per_second": 193176.56602243034
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 21284.3,
+      "frames_per_second": 192442.3166371457
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 21738,
+      "frames_per_second": 188425.79814150336
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 20318.9,
+      "frames_per_second": 201585.71576217216
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 22568.7,
+      "frames_per_second": 181490.29407985395
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 21569.3,
+      "frames_per_second": 189899.5331327396
+    },
+    {
+      "streams": 64,
+      "bytes_per_stream": 1048576,
+      "frames": 4096,
+      "elapsed_us": 29283.8,
+      "frames_per_second": 139872.55752327226
+    }
+  ]
+}

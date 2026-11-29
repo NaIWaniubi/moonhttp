@@ -3,3 +3,4 @@ _build/
 *.exe
 *.wasm
 .DS_Store
+submission/evidence/mutation.bin

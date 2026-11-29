@@ -1,0 +1,1 @@
+moonhttp wasm smoke: H1 GET /, H2 SETTINGS
