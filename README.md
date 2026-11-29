@@ -92,17 +92,17 @@ node test/web_node_check.mjs
 
 | 检查 | 结果 |
 |---|---|
-| MoonBit v1 测试 | **22/22**（既有证据） |
-| python-hpack 双向对拍 | Huffman/raw/Never-Indexed/表大小更新通过（既有证据） |
-| hyperframe H2 帧对拍 | SETTINGS/DATA/PING/WINDOW_UPDATE 通过（既有证据） |
-| Python `http.client` H1 响应对拍 | 通过（既有证据） |
-| 随机字节变异 | 200 组 × H1/H2/HPACK，无 panic（既有证据） |
-| native + WASM + Node smoke | v1 通过（既有证据） |
+| MoonBit 测试 | **32/32** |
+| python-hpack 双向对拍 | Huffman/raw/Never-Indexed/表大小更新通过 |
+| hyperframe H2 帧对拍 | SETTINGS/DATA/PING/WINDOW_UPDATE 通过 |
+| Python `http.client` H1 响应对拍 | 通过 |
+| 随机字节变异 | 200 组 × H1/H2/HPACK，无 panic |
+| native + WASM + Node smoke | v1 与 v2 通过 |
 | v2 Node UI 契约 | **6/6 passed** |
 | v2 WASM 核心契约 | **14/14 passed**（旧协议 + v2 UI + v2 核心） |
 | 浏览器 X-Ray | **passed**：H2 逐帧、HPACK 动态表、移动端溢出 0 |
 
-原始证据见 `submission/EVIDENCE.md` 与 `submission/evidence/`。v2 的 MoonBit check/test/native/WASM 结果必须由主线程实际运行后补录，本文不把未运行项目写成通过。
+原始证据见 `submission/EVIDENCE.md` 与 `submission/evidence/`。v2 的 MoonBit check/test/native/WASM 已由主线程实际运行并通过。
 
 ## 边界
 
