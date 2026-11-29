@@ -1,0 +1,66 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MoonBitNine/moonhttp/src/h1"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn encode_request(Request) -> Bytes
+
+pub fn encode_response(Response) -> Bytes
+
+pub fn parse_request(Bytes) -> (Request, Int32) raise HttpError
+
+pub fn parse_response(Bytes) -> (Response, Int32) raise HttpError
+
+// Errors
+pub(all) suberror HttpError {
+  InvalidLine
+  InvalidHeader
+  InvalidLength
+  InvalidChunk
+  Truncated
+  ConflictingFraming
+} derive(Eq, @debug.Debug)
+pub fn HttpError::equal(Self, Self) -> Bool
+pub fn HttpError::not_equal(Self, Self) -> Bool
+pub fn HttpError::output(Self, &Logger) -> Unit
+pub fn HttpError::to_repr(Self) -> @debug.Repr
+pub fn HttpError::to_string(Self) -> String
+pub impl Show for HttpError
+
+// Types and methods
+pub(all) struct Header {
+  name : String
+  value : String
+} derive(Eq, @debug.Debug)
+pub fn Header::equal(Self, Self) -> Bool
+pub fn Header::not_equal(Self, Self) -> Bool
+pub fn Header::to_repr(Self) -> @debug.Repr
+
+pub(all) struct Request {
+  verb : String
+  target : String
+  version : String
+  headers : Array[Header]
+  body : Bytes
+} derive(Eq, @debug.Debug)
+pub fn Request::equal(Self, Self) -> Bool
+pub fn Request::not_equal(Self, Self) -> Bool
+pub fn Request::to_repr(Self) -> @debug.Repr
+
+pub(all) struct Response {
+  status : Int32
+  reason : String
+  version : String
+  headers : Array[Header]
+  body : Bytes
+} derive(Eq, @debug.Debug)
+pub fn Response::equal(Self, Self) -> Bool
+pub fn Response::not_equal(Self, Self) -> Bool
+pub fn Response::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits
