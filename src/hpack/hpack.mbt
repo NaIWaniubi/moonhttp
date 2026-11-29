@@ -12,6 +12,45 @@ pub(all) struct Decoder {
   mut next_index : Int
 }
 
+pub(all) struct HpackTableEntry {
+  index : Int
+  name : String
+  value : String
+  size : Int
+} derive(Eq, Debug)
+
+pub(all) struct HpackEvent {
+  mut index : Int
+  mut kind : String
+  mut table : String
+  mut table_index : Int
+  mut name : String
+  mut value : String
+  mut name_huffman : Bool
+  mut value_huffman : Bool
+  mut indexed_name : Bool
+  mut incremental : Bool
+  mut table_action : String
+} derive(Eq, Debug)
+
+pub(all) struct HpackIssue {
+  code : String
+  message : String
+  offset : Int
+} derive(Eq, Debug)
+
+pub(all) struct HpackDiagnostic {
+  operation : String
+  headers : Array[@h1.Header]
+  encoded : Bytes
+  table_size : Int
+  dynamic_size : Int
+  dynamic_before : Array[HpackTableEntry]
+  dynamic_after : Array[HpackTableEntry]
+  events : Array[HpackEvent]
+  issue : HpackIssue?
+} derive(Eq, Debug)
+
 pub(all) suberror HpackError {
   Truncated
   InvalidInteger
@@ -96,6 +135,53 @@ let static_table : ReadOnlyArray[(String, String)] = [
 
 fn entry_size(header : @h1.Header) -> Int {
   @utf8.encode(header.name).length() + @utf8.encode(header.value).length() + 32
+}
+
+fn table_snapshot(dynamic : Array[@h1.Header], next_index : Int) -> Array[HpackTableEntry] {
+  let entries : Array[HpackTableEntry] = []
+  for i in 0..<dynamic.length() {
+    let header = dynamic[i]
+    entries.push({
+      index: next_index + i,
+      name: header.name,
+      value: header.value,
+      size: entry_size(header),
+    })
+  }
+  entries
+}
+
+fn hpack_issue_code(error : HpackError) -> String {
+  match error {
+    Truncated => "Truncated"
+    InvalidInteger => "InvalidInteger"
+    InvalidString => "InvalidString"
+    TableOverflow => "TableOverflow"
+    InvalidRepresentation => "InvalidRepresentation"
+  }
+}
+
+fn hpack_issue_offset(data : Bytes, error : HpackError) -> Int {
+  match error {
+    Truncated | InvalidInteger | InvalidString => data.length()
+    TableOverflow | InvalidRepresentation => 0
+  }
+}
+
+fn empty_event(index : Int, kind : String) -> HpackEvent {
+  {
+    index,
+    kind,
+    table: "none",
+    table_index: 0,
+    name: "",
+    value: "",
+    name_huffman: false,
+    value_huffman: false,
+    indexed_name: false,
+    incremental: false,
+    table_action: "none",
+  }
 }
 
 fn trim_table(encoder : Encoder) -> Unit {
@@ -223,7 +309,7 @@ fn decode_huffman(data : Bytes, start : Int, length : Int) -> String raise Hpack
   @utf8.decode(Bytes::from_array(output[:])) catch { _ => raise HpackError::InvalidString }
 }
 
-fn read_string(data : Bytes, pos : Int) -> (String, Int) raise HpackError {
+fn read_string_with_huffman(data : Bytes, pos : Int) -> (String, Int, Bool) raise HpackError {
   if pos >= data.length() { raise HpackError::Truncated }
   let huffman = (data[pos].to_int() & 0x80) != 0
   let (length, start) = read_integer(data, pos, 7)
@@ -233,7 +319,7 @@ fn read_string(data : Bytes, pos : Int) -> (String, Int) raise HpackError {
   } else {
     @utf8.decode(data.get_view(start=start, end=start + length).unwrap()) catch { _ => raise HpackError::InvalidString }
   }
-  (value, start + length)
+  (value, start + length, huffman)
 }
 
 fn lookup(encoder : Encoder, header : @h1.Header) -> Int? {
@@ -258,21 +344,42 @@ fn lookup_name(encoder : Encoder, name : String) -> Int? {
   None
 }
 
-pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {
+fn encode_with_events(
+  encoder : Encoder,
+  headers : Array[@h1.Header],
+  events : Array[HpackEvent],
+) -> Bytes {
   let out : Array[Byte] = []
   for header in headers {
     match lookup(encoder, header) {
-      Some(index) => write_integer(out, index, 7, 0x80)
+      Some(index) => {
+        write_integer(out, index, 7, 0x80)
+        let event = empty_event(events.length(), "indexed")
+        event.table = if index <= static_table.length() { "static" } else { "dynamic" }
+        event.table_index = index
+        event.name = header.name
+        event.value = header.value
+        events.push(event)
+      }
       None => {
+        let event = empty_event(events.length(), "literal")
+        event.name = header.name
+        event.value = header.value
+        event.value_huffman = true
+        event.incremental = true
         match lookup_name(encoder, header.name) {
           Some(index) => {
             write_integer(out, index, 6, 0x40)
             write_string(out, header.value)
+            event.indexed_name = true
+            event.table = if index <= static_table.length() { "static" } else { "dynamic" }
+            event.table_index = index
           }
           None => {
             out.push(0x40)
             write_string(out, header.name)
             write_string(out, header.value)
+            event.name_huffman = true
           }
         }
         let size = entry_size(header)
@@ -282,14 +389,38 @@ pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {
           encoder.dynamic = next
           encoder.dynamic_size += size
           trim_table(encoder)
+          event.table_action = "insert"
         } else {
           encoder.dynamic = []
           encoder.dynamic_size = 0
+          event.table_action = "clear"
         }
+        events.push(event)
       }
     }
   }
   Bytes::from_array(out[:])
+}
+
+pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {
+  encode_with_events(encoder, headers, [])
+}
+
+pub fn encode_diagnostic(encoder : Encoder, headers : Array[@h1.Header]) -> HpackDiagnostic {
+  let before = table_snapshot(encoder.dynamic, encoder.next_index)
+  let events : Array[HpackEvent] = []
+  let encoded = encode_with_events(encoder, headers, events)
+  {
+    operation: "encode",
+    headers,
+    encoded,
+    table_size: encoder.max_table_size,
+    dynamic_size: encoder.dynamic_size,
+    dynamic_before: before,
+    dynamic_after: table_snapshot(encoder.dynamic, encoder.next_index),
+    events,
+    issue: None,
+  }
 }
 
 fn decoder_entry(decoder : Decoder, index : Int) -> @h1.Header raise HpackError {
@@ -308,20 +439,24 @@ fn read_literal(
   data : Bytes,
   pos : Int,
   prefix_bits : Int,
-) -> (@h1.Header, Int) raise HpackError {
+) -> (@h1.Header, Int, Int, Bool, Bool) raise HpackError {
   let (index, next) = read_integer(data, pos, prefix_bits)
   if index == 0 {
-    let (name, after_name) = read_string(data, next)
-    let (value, after_value) = read_string(data, after_name)
-    ({ name, value }, after_value)
+    let (name, after_name, name_huffman) = read_string_with_huffman(data, next)
+    let (value, after_value, value_huffman) = read_string_with_huffman(data, after_name)
+    ({ name, value }, after_value, index, name_huffman, value_huffman)
   } else {
     let name = decoder_entry(decoder, index).name
-    let (value, after_value) = read_string(data, next)
-    ({ name, value }, after_value)
+    let (value, after_value, value_huffman) = read_string_with_huffman(data, next)
+    ({ name, value }, after_value, index, false, value_huffman)
   }
 }
 
-pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackError {
+fn decode_with_events(
+  decoder : Decoder,
+  data : Bytes,
+  events : Array[HpackEvent],
+) -> Array[@h1.Header] raise HpackError {
   let headers : Array[@h1.Header] = []
   let mut pos = 0
   let mut saw_header = false
@@ -329,35 +464,71 @@ pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackE
     let first = data[pos].to_int()
     if (first & 0x80) != 0 {
       let (index, next) = read_integer(data, pos, 7)
-      headers.push(decoder_entry(decoder, index))
+      let header = decoder_entry(decoder, index)
+      headers.push(header)
+      let event = empty_event(events.length(), "indexed")
+      event.table = if index <= static_table.length() { "static" } else { "dynamic" }
+      event.table_index = index
+      event.name = header.name
+      event.value = header.value
+      events.push(event)
       pos = next
       saw_header = true
     } else if (first & 0x40) != 0 {
-      let (header, next) = read_literal(decoder, data, pos, 6)
+      let (header, next, name_index, name_huffman, value_huffman) = read_literal(decoder, data, pos, 6)
       pos = next
       headers.push(header)
       saw_header = true
+      let event = empty_event(events.length(), "literal")
+      event.name = header.name
+      event.value = header.value
+      event.name_huffman = name_huffman
+      event.value_huffman = value_huffman
+      event.indexed_name = name_index != 0
+      event.incremental = true
+      if name_index != 0 {
+        event.table = if name_index <= static_table.length() { "static" } else { "dynamic" }
+        event.table_index = name_index
+      }
       let size = entry_size(header)
       if size <= decoder.max_table_size {
-        let next : Array[@h1.Header] = [header]
-        for existing in decoder.dynamic { next.push(existing) }
-        decoder.dynamic = next
+        let next_dynamic : Array[@h1.Header] = [header]
+        for existing in decoder.dynamic { next_dynamic.push(existing) }
+        decoder.dynamic = next_dynamic
         decoder.dynamic_size += size
         trim_decoder(decoder)
+        event.table_action = "insert"
       } else {
         decoder.dynamic = []
         decoder.dynamic_size = 0
+        event.table_action = "clear"
       }
+      events.push(event)
     } else if (first & 0x20) != 0 {
       if saw_header { raise HpackError::InvalidRepresentation }
       let (size, next) = read_integer(data, pos, 5)
       if size > decoder.max_table_size { raise HpackError::InvalidRepresentation }
       decoder.max_table_size = size
       trim_decoder(decoder)
+      let event = empty_event(events.length(), "table-size")
+      event.value = size.to_string()
+      event.table_action = "resize"
+      events.push(event)
       pos = next
     } else {
-      let (header, next) = read_literal(decoder, data, pos, 4)
+      let (header, next, name_index, name_huffman, value_huffman) = read_literal(decoder, data, pos, 4)
       headers.push(header)
+      let event = empty_event(events.length(), "literal")
+      event.name = header.name
+      event.value = header.value
+      event.name_huffman = name_huffman
+      event.value_huffman = value_huffman
+      event.indexed_name = name_index != 0
+      if name_index != 0 {
+        event.table = if name_index <= static_table.length() { "static" } else { "dynamic" }
+        event.table_index = name_index
+      }
+      events.push(event)
       pos = next
       saw_header = true
     }
@@ -365,6 +536,47 @@ pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackE
   headers
 }
 
+pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackError {
+  decode_with_events(decoder, data, [])
+}
+
+pub fn decode_diagnostic(decoder : Decoder, data : Bytes) -> HpackDiagnostic {
+  let before = table_snapshot(decoder.dynamic, decoder.next_index)
+  let events : Array[HpackEvent] = []
+  let headers = try decode_with_events(decoder, data, events) catch { error =>
+    return {
+      operation: "decode",
+      headers: [],
+      encoded: data,
+      table_size: decoder.max_table_size,
+      dynamic_size: decoder.dynamic_size,
+      dynamic_before: before,
+      dynamic_after: table_snapshot(decoder.dynamic, decoder.next_index),
+      events,
+      issue: Some({ code: hpack_issue_code(error), message: error.to_string(), offset: hpack_issue_offset(data, error) }),
+    }
+  }
+  {
+    operation: "decode",
+    headers,
+    encoded: data,
+    table_size: decoder.max_table_size,
+    dynamic_size: decoder.dynamic_size,
+    dynamic_before: before,
+    dynamic_after: table_snapshot(decoder.dynamic, decoder.next_index),
+    events,
+    issue: None,
+  }
+}
+
 pub extend HpackError with Eq::{equal, not_equal}
 pub extend HpackError with @debug.Debug::{to_repr}
 pub extend HpackError with Show::{to_string, output}
+pub extend HpackTableEntry with Eq::{equal, not_equal}
+pub extend HpackTableEntry with @debug.Debug::{to_repr}
+pub extend HpackEvent with Eq::{equal, not_equal}
+pub extend HpackEvent with @debug.Debug::{to_repr}
+pub extend HpackIssue with Eq::{equal, not_equal}
+pub extend HpackIssue with @debug.Debug::{to_repr}
+pub extend HpackDiagnostic with Eq::{equal, not_equal}
+pub extend HpackDiagnostic with @debug.Debug::{to_repr}

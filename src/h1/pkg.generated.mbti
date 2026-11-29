@@ -10,6 +10,12 @@ pub fn encode_request(Request) -> Bytes
 
 pub fn encode_response(Response) -> Bytes
 
+pub fn inspect(Bytes) -> H1Diagnostic
+
+pub fn inspect_request(Bytes) -> H1Diagnostic
+
+pub fn inspect_response(Bytes) -> H1Diagnostic
+
 pub fn parse_request(Bytes) -> (Request, Int32) raise HttpError
 
 pub fn parse_response(Bytes) -> (Response, Int32) raise HttpError
@@ -31,6 +37,54 @@ pub fn HttpError::to_string(Self) -> String
 pub impl Show for HttpError
 
 // Types and methods
+pub(all) struct BodyDiagnostic {
+  framing : String
+  length : Int32
+  preview : String
+  preview_hex : String
+} derive(Eq, @debug.Debug)
+pub fn BodyDiagnostic::equal(Self, Self) -> Bool
+pub fn BodyDiagnostic::not_equal(Self, Self) -> Bool
+pub fn BodyDiagnostic::to_repr(Self) -> @debug.Repr
+
+pub(all) struct ChunkDiagnostic {
+  size : Int32
+  preview : String
+  preview_hex : String
+} derive(Eq, @debug.Debug)
+pub fn ChunkDiagnostic::equal(Self, Self) -> Bool
+pub fn ChunkDiagnostic::not_equal(Self, Self) -> Bool
+pub fn ChunkDiagnostic::to_repr(Self) -> @debug.Repr
+
+pub(all) struct H1Diagnostic {
+  message_type : String
+  start_line : String
+  verb : String
+  target : String
+  version : String
+  status : Int32
+  reason : String
+  headers : Array[Header]
+  body : BodyDiagnostic
+  chunks : Array[ChunkDiagnostic]
+  trailers : Array[Header]
+  consumed : Int32
+  remaining : Int32
+  issue : H1Issue?
+} derive(Eq, @debug.Debug)
+pub fn H1Diagnostic::equal(Self, Self) -> Bool
+pub fn H1Diagnostic::not_equal(Self, Self) -> Bool
+pub fn H1Diagnostic::to_repr(Self) -> @debug.Repr
+
+pub(all) struct H1Issue {
+  code : String
+  message : String
+  offset : Int32
+} derive(Eq, @debug.Debug)
+pub fn H1Issue::equal(Self, Self) -> Bool
+pub fn H1Issue::not_equal(Self, Self) -> Bool
+pub fn H1Issue::to_repr(Self) -> @debug.Repr
+
 pub(all) struct Header {
   name : String
   value : String

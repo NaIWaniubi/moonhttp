@@ -43,6 +43,58 @@ pub(all) enum Event {
   WindowUpdate(Int, Int)
 } derive(Eq, Debug)
 
+pub(all) struct StreamSnapshot {
+  id : Int
+  state : StreamState
+  send_window : Int64
+  recv_window : Int64
+} derive(Eq, Debug)
+
+pub(all) struct ConnectionSnapshot {
+  state : String
+  send_window : Int64
+  recv_window : Int64
+  initial_window_size : Int64
+  peer_max_frame_size : Int
+  next_stream_id : Int
+  continuation_stream : Int?
+  streams : Array[StreamSnapshot]
+} derive(Eq, Debug)
+
+pub(all) struct FrameSnapshot {
+  index : Int
+  offset : Int
+  kind : FrameType
+  flags : Int
+  stream_id : Int
+  length : Int
+  payload : Bytes
+  payload_preview : String
+} derive(Eq, Debug)
+
+pub(all) struct FrameTrace {
+  index : Int
+  offset : Int
+  frame : FrameSnapshot
+  before : ConnectionSnapshot
+  after : ConnectionSnapshot
+  events : Array[Event]
+  settings : Array[(Int, Int)]
+} derive(Eq, Debug)
+
+pub(all) struct H2Issue {
+  code : String
+  message : String
+  offset : Int
+} derive(Eq, Debug)
+
+pub(all) struct H2Diagnostic {
+  frames : Array[FrameSnapshot]
+  trace : Array[FrameTrace]
+  connection : ConnectionSnapshot
+  issue : H2Issue?
+} derive(Eq, Debug)
+
 pub(all) struct Connection {
   is_client : Bool
   mut streams : @hashmap.HashMap[Int, Stream]
@@ -57,6 +109,7 @@ pub(all) struct Connection {
   mut continuation_stream : Int?
   mut continuation_flags : Int
   mut continuation : Array[Byte]
+  mut peer_goaway : Bool
 }
 
 pub(all) suberror H2Error {
@@ -220,7 +273,139 @@ pub fn Connection::new(is_client : Bool) -> Connection {
     continuation_stream: None,
     continuation_flags: 0,
     continuation: [],
+    peer_goaway: false,
   }
+}
+
+fn sorted_stream_snapshots(streams : Array[StreamSnapshot]) -> Array[StreamSnapshot] {
+  let mut sorted : Array[StreamSnapshot] = []
+  for stream in streams {
+    let next : Array[StreamSnapshot] = []
+    let mut inserted = false
+    for existing in sorted {
+      if !inserted && existing.id > stream.id {
+        next.push(stream)
+        inserted = true
+      }
+      next.push(existing)
+    }
+    if !inserted { next.push(stream) }
+    sorted = next
+  }
+  sorted
+}
+
+pub fn Connection::snapshot(self : Connection) -> ConnectionSnapshot {
+  let streams : Array[StreamSnapshot] = []
+  for (_, stream) in self.streams {
+    streams.push({
+      id: stream.id,
+      state: stream.state,
+      send_window: stream.send_window,
+      recv_window: stream.recv_window,
+    })
+  }
+  {
+    state: if self.continuation_stream is Some(_) {
+      "continuation"
+    } else if self.peer_goaway {
+      "goaway"
+    } else {
+      "open"
+    },
+    send_window: self.send_window,
+    recv_window: self.recv_window,
+    initial_window_size: self.initial_window_size,
+    peer_max_frame_size: self.peer_max_frame_size,
+    next_stream_id: self.next_stream_id,
+    continuation_stream: self.continuation_stream,
+    streams: sorted_stream_snapshots(streams),
+  }
+}
+
+fn frame_snapshot(index : Int, offset : Int, frame : Frame) -> FrameSnapshot {
+  let end = frame.payload.length().min(64)
+  let preview_bytes = frame.payload.get_view(start=0, end=end).unwrap().to_owned()
+  {
+    index,
+    offset,
+    kind: frame.kind,
+    flags: frame.flags,
+    stream_id: frame.stream_id,
+    length: frame.payload.length(),
+    payload: frame.payload,
+    payload_preview: @utf8.decode_lossy(preview_bytes),
+  }
+}
+
+fn h2_issue_code(error : H2Error) -> String {
+  match error {
+    Truncated => "Truncated"
+    InvalidFrame => "InvalidFrame"
+    InvalidStream => "InvalidStream"
+    Protocol => "Protocol"
+    FlowControl => "FlowControl"
+    Compression => "Compression"
+    InvalidSettings => "InvalidSettings"
+    Closed => "Closed"
+  }
+}
+
+pub fn Connection::trace_frames(self : Connection, data : Bytes) -> H2Diagnostic {
+  let frames : Array[FrameSnapshot] = []
+  let trace : Array[FrameTrace] = []
+  let mut offset = 0
+  while offset < data.length() {
+    let remaining = data.get_view(start=offset, end=data.length()).unwrap().to_owned()
+    let before = self.snapshot()
+    let (frame, consumed) = try parse_frame(remaining) catch { error =>
+      {
+      return {
+        frames,
+        trace,
+        connection: self.snapshot(),
+        issue: Some({ code: h2_issue_code(error), message: error.to_string(), offset }),
+      }
+      }
+    }
+    let snapshot = frame_snapshot(frames.length(), offset, frame)
+    frames.push(snapshot)
+    let events = try self.handle_frame(frame) catch { error =>
+      {
+      trace.push({
+        index: snapshot.index,
+        offset,
+        frame: snapshot,
+        before,
+        after: self.snapshot(),
+        events: [],
+        settings: [],
+      })
+      return {
+        frames,
+        trace,
+        connection: self.snapshot(),
+        issue: Some({ code: h2_issue_code(error), message: error.to_string(), offset }),
+      }
+      }
+    }
+    let settings : Array[(Int, Int)] = if frame.kind == Settings {
+      parse_settings(frame) catch { _ => [] }
+    } else {
+      []
+    }
+    trace.push({
+      index: snapshot.index,
+      offset,
+      frame: snapshot,
+      before,
+      after: self.snapshot(),
+      events,
+      settings,
+    })
+    offset += consumed
+  }
+  { frames, trace, connection: self.snapshot(), issue: None }
 }
 
 pub fn Connection::take_frames(self : Connection) -> Array[Frame] {
@@ -399,11 +584,12 @@ fn Connection::handle_rst(self : Connection, frame : Frame) -> Array[Event] rais
   [Reset(frame.stream_id, code)]
 }
 
-fn Connection::handle_goaway(_self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+fn Connection::handle_goaway(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
   if frame.payload.length() < 8 { raise H2Error::InvalidFrame }
   let last = read_u32(frame.payload, 0) & 0x7FFF_FFFF
   let code = read_u32(frame.payload, 4)
   let debug = frame.payload.get_view(start=8, end=frame.payload.length()).unwrap().to_owned()
+  self.peer_goaway = true
   [GoAway(last, code, debug)]
 }
 
@@ -489,3 +675,15 @@ pub extend Event with @debug.Debug::{to_repr}
 pub extend H2Error with Eq::{equal, not_equal}
 pub extend H2Error with @debug.Debug::{to_repr}
 pub extend H2Error with Show::{to_string, output}
+pub extend StreamSnapshot with Eq::{equal, not_equal}
+pub extend StreamSnapshot with @debug.Debug::{to_repr}
+pub extend ConnectionSnapshot with Eq::{equal, not_equal}
+pub extend ConnectionSnapshot with @debug.Debug::{to_repr}
+pub extend FrameSnapshot with Eq::{equal, not_equal}
+pub extend FrameSnapshot with @debug.Debug::{to_repr}
+pub extend FrameTrace with Eq::{equal, not_equal}
+pub extend FrameTrace with @debug.Debug::{to_repr}
+pub extend H2Issue with Eq::{equal, not_equal}
+pub extend H2Issue with @debug.Debug::{to_repr}
+pub extend H2Diagnostic with Eq::{equal, not_equal}
+pub extend H2Diagnostic with @debug.Debug::{to_repr}

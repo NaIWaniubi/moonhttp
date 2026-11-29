@@ -1,0 +1,14 @@
+{
+  "h2_frames": 3,
+  "h2_streams": 1,
+  "h2_timeline_events": 3,
+  "h2_probe_after_step": "2/3",
+  "hpack_dynamic_table": "x-test=one",
+  "mobile_overflow_px": 0,
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "submission/evidence/protocol-xray-desktop.png",
+    "submission/evidence/protocol-xray-mobile.png"
+  ]
+}

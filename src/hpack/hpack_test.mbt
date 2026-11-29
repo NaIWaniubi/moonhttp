@@ -56,3 +56,48 @@ test "HPACK rejects overflowing integer encodings without panic" {
   let _ = @hpack.decode(decoder, b"\x40\x7f\x80\x80\x80\x80\x08") catch { _ => return }
   fail("overflowing HPACK integer accepted")
 }
+
+test "HPACK diagnostic exposes dynamic table before and after" {
+  let decoder = @hpack.Decoder::new(4096)
+  let report = @hpack.decode_diagnostic(decoder, b"\x40\x06x-test\x03one\xbe")
+  assert_eq(report.issue, None)
+  assert_eq(report.headers.length(), 2)
+  assert_eq(report.dynamic_before.length(), 0)
+  assert_eq(report.dynamic_after.length(), 1)
+  assert_eq(report.dynamic_after[0].index, 62)
+  assert_eq(report.dynamic_after[0].size, 41)
+  assert_eq(report.dynamic_size, 41)
+  assert_eq(report.events.length(), 2)
+  assert_eq(report.events[0].kind, "literal")
+  assert_eq(report.events[0].incremental, true)
+  assert_eq(report.events[1].kind, "indexed")
+  assert_eq(report.events[1].table, "dynamic")
+  assert_eq(report.events[1].table_index, 62)
+}
+
+test "HPACK encode diagnostic marks Huffman and table insertion" {
+  let encoder = @hpack.Encoder::new(4096)
+  let report = @hpack.encode_diagnostic(encoder, [{ name: "x-test", value: "one" }])
+  assert_eq(report.issue, None)
+  assert_eq(report.operation, "encode")
+  assert_eq(report.events.length(), 1)
+  assert_eq(report.events[0].kind, "literal")
+  assert_eq(report.events[0].name_huffman, true)
+  assert_eq(report.events[0].value_huffman, true)
+  assert_eq(report.events[0].table_action, "insert")
+  assert_eq(report.dynamic_after.length(), 1)
+  assert_eq(report.dynamic_size, 41)
+}
+
+test "HPACK diagnostic errors include code and offset" {
+  let decoder = @hpack.Decoder::new(4096)
+  let data = b"\x41\x05ab"
+  let report = @hpack.decode_diagnostic(decoder, data)
+  match report.issue {
+    Some(issue) => {
+      assert_eq(issue.code, "Truncated")
+      assert_eq(issue.offset, data.length())
+    }
+    None => fail("missing HPACK issue")
+  }
+}

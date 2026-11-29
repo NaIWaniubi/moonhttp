@@ -3,38 +3,296 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MoonHTTP — 浏览器帧检查器</title>
+  <title>MoonHTTP X-Ray — 协议状态机实验室</title>
   <style>
-    :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;padding:32px;font:16px/1.6 system-ui,sans-serif;background:#08111f;color:#e8eefc}main{max-width:920px;margin:auto}h1{margin:8px 0}.badge{color:#71e2bd;font-size:14px;letter-spacing:.04em}.card{margin-top:24px;padding:22px;border:1px solid #36507f;border-radius:16px;background:#111a30}label{display:block;margin:8px 0;color:#b9c8e8}input,button{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #36507f;background:#0b1224;color:#e8eefc}input{width:100%;margin:6px 0 12px}button{background:#6c8cff;color:#07102a;border:0;font-weight:700;cursor:pointer;margin-right:8px}pre{white-space:pre-wrap;color:#a9bce0;max-height:480px;overflow:auto}.hint{color:#8fa4c9;font-size:14px}
+    :root {
+      color-scheme: dark;
+      --bg: #050914;
+      --panel: rgba(13, 24, 44, .9);
+      --line: rgba(120, 158, 224, .22);
+      --line-strong: rgba(120, 158, 224, .48);
+      --text: #edf3ff;
+      --muted: #93a7cb;
+      --dim: #617596;
+      --mint: #71e2bd;
+      --blue: #82a2ff;
+      --violet: #b48cff;
+      --amber: #ffc46b;
+      --red: #ff8298;
+      --mono: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+      --sans: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font: 14px/1.65 var(--sans);
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(64, 99, 190, .28), transparent 60%),
+        radial-gradient(760px 480px at 100% 0%, rgba(93, 62, 170, .22), transparent 55%),
+        linear-gradient(rgba(122, 156, 218, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(122, 156, 218, .035) 1px, transparent 1px),
+        var(--bg);
+      background-size: auto, auto, 36px 36px, 36px 36px, auto;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+    code, pre, textarea, .mono { font-family: var(--mono); }
+    .shell { max-width: 1560px; margin: 0 auto; padding: 22px 28px 40px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark {
+      width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px;
+      background: linear-gradient(145deg, #8aa8ff, #6b4de0); color: #07101f; font: 800 17px/1 var(--mono);
+      box-shadow: 0 0 28px rgba(124, 156, 255, .35);
+    }
+    .brand-name { font-weight: 760; letter-spacing: -.02em; }
+    .brand-sub { color: var(--muted); font-size: 12px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px;
+      border: 1px solid var(--line); background: rgba(11, 22, 41, .72); color: var(--muted); font-size: 12px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); gap: 22px; align-items: end; margin-bottom: 22px; }
+    .eyebrow { color: var(--mint); font: 700 11px/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 9px 0 8px; font-size: clamp(30px, 4vw, 52px); line-height: 1.02; letter-spacing: -.045em; }
+    h1 span { background: linear-gradient(100deg, #fff, #9fb8ff 55%, #71e2bd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lead { max-width: 860px; margin: 0; color: var(--muted); font-size: 15px; }
+    .hero-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .proof { padding: 13px 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+    .proof strong { display: block; font: 750 20px/1.2 var(--mono); }
+    .proof span { color: var(--muted); font-size: 11px; }
+    .workspace { display: grid; grid-template-columns: minmax(300px, .9fr) minmax(360px, 1.1fr) minmax(280px, .82fr); gap: 14px; align-items: stretch; }
+    .card {
+      min-width: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+      background: linear-gradient(155deg, rgba(20, 36, 63, .92), rgba(8, 17, 33, .94));
+      box-shadow: 0 22px 60px rgba(0, 0, 0, .2);
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; border-bottom: 1px solid var(--line); }
+    .card-title { display: flex; align-items: center; gap: 8px; font-weight: 720; }
+    .index { color: var(--dim); font: 700 11px/1 var(--mono); }
+    .editor-card, .center-card, .xray-card { display: flex; flex-direction: column; min-height: 650px; }
+    .editor-body, .center-body, .xray-body { padding: 13px; min-width: 0; }
+    .label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 5px; }
+    select, input, textarea {
+      width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; outline: none;
+      background: #081426; color: var(--text); padding: 9px 10px;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 0 3px rgba(124, 156, 255, .09); }
+    textarea { resize: vertical; line-height: 1.55; tab-size: 2; }
+    #hex { min-height: 190px; }
+    #hpackEncode { min-height: 92px; margin-top: 8px; }
+    .presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+    .presets button, .tab, .step-button {
+      padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: #12213c; color: var(--muted); font-size: 11px;
+    }
+    .presets button:hover, .tab:hover, .step-button:hover { color: var(--text); border-color: var(--violet); }
+    .run-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .btn { padding: 10px 15px; border: 1px solid transparent; border-radius: 10px; font-weight: 740; background: linear-gradient(135deg, #8aa8ff, #6f59e8); color: #07102a; transition: .18s ease; }
+    .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn.secondary { background: #142644; color: var(--text); border-color: var(--line); }
+    .btn.ghost { background: transparent; color: var(--muted); border-color: var(--line); }
+    .hint { color: var(--dim); font-size: 11px; align-self: center; }
+    .narrative { color: var(--muted); font-size: 12px; }
+    .narrative b { color: var(--text); }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .metric { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(6, 15, 30, .55); }
+    .metric b { display: block; overflow: hidden; text-overflow: ellipsis; font: 700 15px/1.2 var(--mono); }
+    .metric span { color: var(--muted); font-size: 10px; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab.active { color: var(--text); border-color: var(--line-strong); background: #172b4f; }
+    .tab-panel { display: none; min-width: 0; }
+    .tab-panel.active { display: block; }
+    .panel-stack { display: grid; gap: 10px; }
+    .subcard { min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(5, 14, 28, .58); }
+    .subhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    .kv { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 5px 10px; font: 12px/1.55 var(--mono); }
+    .kv span:nth-child(odd) { color: var(--dim); }
+    .kv span:nth-child(even) { color: #c9d9f8; word-break: break-word; }
+    .data-table { width: 100%; border-collapse: collapse; font: 11px/1.5 var(--mono); }
+    .data-table th, .data-table td { padding: 6px 7px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; word-break: break-word; }
+    .data-table th { color: var(--dim); font-weight: 600; }
+    .data-table td { color: #c4d4ef; }
+    .table-wrap { max-width: 100%; overflow: auto; }
+    pre {
+      max-width: 100%; max-height: 420px; margin: 0; padding: 12px; overflow: auto; border-radius: 10px;
+      background: #030a15; color: #b8cbea; white-space: pre-wrap; word-break: break-word; font-size: 11px;
+    }
+    .error { padding: 12px; border: 1px solid rgba(255, 130, 152, .35); border-radius: 10px; background: rgba(255, 130, 152, .08); color: #ff9bad; font: 12px/1.6 var(--mono); }
+    .timeline { display: flex; flex-direction: column; gap: 7px; max-height: 500px; overflow: auto; padding-right: 3px; }
+    .event { display: grid; grid-template-columns: minmax(74px, auto) minmax(0, 1fr) auto; gap: 9px; align-items: start; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(7, 17, 33, .72); }
+    .event.selected { border-color: var(--mint); box-shadow: 0 0 0 1px rgba(113, 226, 189, .18); }
+    .event-kind { color: var(--blue); font: 700 10px/1.5 var(--mono); text-transform: uppercase; letter-spacing: .05em; }
+    .event-detail { min-width: 0; color: #c4d4ef; font: 11px/1.55 var(--mono); word-break: break-word; }
+    .event-detail small { display: block; color: var(--dim); margin-top: 3px; }
+    .event-index { color: var(--mint); font: 700 10px/1.7 var(--mono); }
+    .step-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .step-bar input { padding: 4px; }
+    .dynamic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .entry { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11, 24, 45, .72); font: 11px/1.5 var(--mono); }
+    .entry b { color: var(--violet); }
+    .entry span { color: var(--muted); }
+    .event-list { display: grid; gap: 6px; }
+    .event-chip { padding: 7px 8px; border-left: 2px solid var(--violet); background: rgba(180, 140, 255, .07); color: #c9d9f8; font: 11px/1.5 var(--mono); word-break: break-word; }
+    .bytes { display: grid; gap: 4px; font: 11px/1.55 var(--mono); }
+    .byte-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(90px, auto); gap: 10px; padding: 4px 6px; border-radius: 6px; }
+    .byte-row:nth-child(odd) { background: rgba(122, 156, 218, .045); }
+    .byte-offset { color: var(--dim); }
+    .byte-hex { color: #b8cbea; word-spacing: 3px; }
+    .byte-ascii { color: var(--mint); white-space: pre; }
+    .frame-list { display: grid; gap: 6px; }
+    .frame-row { width: 100%; display: grid; grid-template-columns: 28px minmax(86px, auto) minmax(0, 1fr) auto; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(8, 19, 37, .72); color: #c4d4ef; text-align: left; font: 11px/1.5 var(--mono); }
+    .frame-row:hover, .frame-row.selected { border-color: var(--mint); }
+    .frame-row span:first-child { color: var(--dim); }
+    .frame-row span:nth-child(2) { color: var(--blue); font-weight: 700; }
+    .frame-row span:last-child { color: var(--muted); }
+    .empty { padding: 18px 8px; color: var(--dim); text-align: center; font-size: 12px; }
+    .footer { display: flex; justify-content: space-between; gap: 14px; margin-top: 18px; color: var(--dim); font-size: 11px; }
+    .running .dot { animation: pulse .8s infinite alternate; }
+    @keyframes pulse { from { opacity: .35; transform: scale(.8); } to { opacity: 1; transform: scale(1.2); } }
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .xray-card { grid-column: 1 / -1; min-height: 0; }
+      .xray-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+      .xray-section { min-width: 0; }
+    }
+    @media (max-width: 780px) {
+      .shell { padding: 16px; }
+      .hero, .workspace, .xray-body, .dynamic-grid, .hero-proof { grid-template-columns: minmax(0, 1fr); }
+      .xray-card { grid-column: auto; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .topbar { align-items: flex-start; }
+      .editor-card, .center-card { min-height: 0; }
+      .event { grid-template-columns: minmax(64px, auto) minmax(0, 1fr); }
+      .event-index { grid-column: 2; }
+      .byte-row { grid-template-columns: 50px minmax(0, 1fr); }
+      .byte-ascii { grid-column: 2; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+    img, svg, pre, textarea, table { max-width: 100%; }
   </style>
 </head>
-<body><main>
-  <span class="badge">纯 MoonBit · HTTP/1.1 · HPACK · HTTP/2</span>
-  <h1>MoonHTTP 浏览器帧检查器</h1>
-  <p>把抓包得到的十六进制字节粘贴到下方。解析在 MoonBit WASM 核心中执行，不依赖浏览器直接创建 TCP/TLS 连接。</p>
-  <div class="card">
-    <label for="hex">十六进制字节</label>
-    <input id="hex" value="000006040000000000000300000001" spellcheck="false">
-    <button id="h2">解析 H2 帧</button>
-    <button id="h1">解析 H1 请求</button>
-    <pre id="output">就绪</pre>
-    <p class="hint">H2 示例是 SETTINGS(MAX_FRAME_SIZE=16384)。H1 示例：474554202f20485454502f312e310d0a486f73743a20610d0a0d0a</p>
-  </div>
-</main>
-<script type="module">
-  import { createRuntime } from "./runtime.mjs";
-  const module = await WebAssembly.compile(await (await fetch("./main.wasm")).arrayBuffer());
-  const runtime = createRuntime(module);
-  const output = document.querySelector("#output");
-  const run = (kind) => {
-    try {
-      const result = runtime.run(["moonhttp-web", kind, document.querySelector("#hex").value.trim()]);
-      output.textContent = result.stdout + result.stderr;
-    } catch (error) {
-      output.textContent = String(error);
-    }
-  };
-  document.querySelector("#h2").addEventListener("click", () => run("h2"));
-  document.querySelector("#h1").addEventListener("click", () => run("h1"));
-</script>
-</body></html>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">H_</div>
+      <div><div class="brand-name">MoonHTTP X-Ray</div><div class="brand-sub">MoonBit Nine · 协议状态机实验室</div></div>
+    </div>
+    <div class="top-actions"><span class="pill"><i class="dot" aria-hidden="true"></i> MoonBit WASM Core</span></div>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Protocols are state machines, not black boxes.</div>
+      <h1>看见字节<br><span>如何改变协议状态。</span></h1>
+      <p class="lead">HTTP/1.1 framing、HTTP/2 连接与流状态、HPACK 动态表都在 MoonBit 核心中运行。前端只渲染核心返回的快照、事件和错误，不重写任何协议语义。</p>
+    </div>
+    <div class="hero-proof" aria-label="核心能力">
+      <div class="proof"><strong>H1</strong><span>chunked / pipeline</span></div>
+      <div class="proof"><strong>H2</strong><span>frames / flow control</span></div>
+      <div class="proof"><strong>HPACK</strong><span>Huffman / dynamic table</span></div>
+      <div class="proof"><strong>v2</strong><span>snapshot / trace envelope</span></div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="card editor-card" aria-labelledby="input-title">
+      <div class="card-head"><div class="card-title" id="input-title"><span class="index">01</span> 字节输入</div><span class="pill">Ctrl + Enter</span></div>
+      <div class="editor-body">
+        <label class="label" for="protocol">协议</label>
+        <select id="protocol">
+          <option value="h1">HTTP/1.1</option>
+          <option value="h2">HTTP/2</option>
+          <option value="hpack">HPACK</option>
+        </select>
+        <div class="presets" aria-label="真实字节预设">
+          <button type="button" data-preset="h1Request">H1 请求</button>
+          <button type="button" data-preset="h1Response">H1 响应</button>
+          <button type="button" data-preset="chunked">Chunked</button>
+          <button type="button" data-preset="h2">H2 多帧</button>
+          <button type="button" data-preset="hpack">HPACK 动态表</button>
+        </div>
+        <label class="label" for="hex">十六进制字节</label>
+        <textarea id="hex" spellcheck="false" aria-describedby="hexHint"></textarea>
+        <div id="hpackEncodeWrap" hidden>
+          <label class="label" for="hpackEncode">HPACK 编码输入（每行 NAME=VALUE）</label>
+          <textarea id="hpackEncode" spellcheck="false">:method=GET
+:scheme=https
+:authority=example.com
+:path=/
+x-test=one</textarea>
+          <button type="button" class="btn secondary" id="encodeHpack">调用核心编码</button>
+        </div>
+        <p class="hint" id="hexHint">支持空格或换行分隔；解析结果由 WASM 核心产生。</p>
+        <div class="run-row">
+          <button type="button" class="btn" id="run">运行 X-Ray</button>
+          <button type="button" class="btn secondary" id="reset">重置</button>
+          <span class="hint">无外部 CDN · 无网络协议重写</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card center-card" aria-labelledby="result-title">
+      <div class="card-head"><div class="card-title" id="result-title"><span class="index">02</span> 核心结果</div><span class="pill" id="status" role="status" aria-live="polite">就绪</span></div>
+      <div class="center-body">
+        <div class="metrics" aria-label="核心指标">
+          <div class="metric"><b id="metric-a">—</b><span id="metric-a-label">指标</span></div>
+          <div class="metric"><b id="metric-b">—</b><span id="metric-b-label">指标</span></div>
+          <div class="metric"><b id="metric-c">—</b><span id="metric-c-label">指标</span></div>
+          <div class="metric"><b id="metric-d">—</b><span id="metric-d-label">指标</span></div>
+        </div>
+        <div id="error" aria-live="assertive"></div>
+        <div class="tabs" role="tablist" aria-label="结果视图">
+          <button type="button" class="tab active" data-tab="overview" role="tab" aria-selected="true">总览</button>
+          <button type="button" class="tab" data-tab="timeline" role="tab" aria-selected="false">状态机时间线</button>
+          <button type="button" class="tab" data-tab="dynamic" role="tab" aria-selected="false">动态表</button>
+          <button type="button" class="tab" data-tab="bytes" role="tab" aria-selected="false">原始字节</button>
+          <button type="button" class="tab" data-tab="json" role="tab" aria-selected="false">JSON</button>
+        </div>
+        <div class="tab-panel active" data-panel="overview" role="tabpanel"><div class="panel-stack" id="overview"></div></div>
+        <div class="tab-panel" data-panel="timeline" role="tabpanel">
+          <div class="step-bar" id="stepBar" hidden>
+            <button type="button" class="step-button" id="prevFrame" aria-label="上一帧">←</button>
+            <label class="hint" for="frameStep">帧单步 <input id="frameStep" type="range" min="0" max="0" value="0"></label>
+            <button type="button" class="step-button" id="nextFrame" aria-label="下一帧">→</button>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </div>
+        <div class="tab-panel" data-panel="dynamic" role="tabpanel"><div class="panel-stack" id="dynamic"></div></div>
+        <div class="tab-panel" data-panel="bytes" role="tabpanel"><pre class="bytes" id="bytes"></pre></div>
+        <div class="tab-panel" data-panel="json" role="tabpanel"><pre id="json"></pre></div>
+      </div>
+    </section>
+
+    <aside class="card xray-card" aria-labelledby="xray-title">
+      <div class="card-head"><div class="card-title" id="xray-title"><span class="index">03</span> X-Ray 探针</div><span class="pill">Live</span></div>
+      <div class="xray-body">
+        <section class="xray-section subcard">
+          <div class="subhead"><span>当前帧 / 消息</span><span id="probe-index">—</span></div>
+          <div id="frameDetail"><div class="empty">运行 H2 多帧预设后可逐帧查看。</div></div>
+        </section>
+        <section class="xray-section subcard">
+          <div class="subhead"><span>连接快照</span><span id="connection-state">—</span></div>
+          <div id="connectionSnapshot"><div class="empty">等待核心快照。</div></div>
+        </section>
+        <section class="xray-section subcard">
+          <div class="subhead"><span>评审叙事</span></div>
+          <div class="narrative"><b>Parse → Frame → Event → Snapshot</b><br>H1 展示 framing 与 consumed；H2 展示每帧前后窗口和流状态；HPACK 展示动态表淘汰与 indexed/literal 事件。所有数值来自核心诊断 API。</div>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer"><span>MoonHTTP · Pure MoonBit · Apache-2.0</span><span>协议：moonhttp-web-v2 · 证据：submission/EVIDENCE.md</span></footer>
+</div>
+<script type="module" src="./main.mjs"></script>
+</body>
+</html>

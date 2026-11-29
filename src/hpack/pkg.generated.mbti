@@ -9,7 +9,11 @@ import {
 // Values
 pub fn decode(Decoder, Bytes) -> Array[@h1.Header] raise HpackError
 
+pub fn decode_diagnostic(Decoder, Bytes) -> HpackDiagnostic
+
 pub fn encode(Encoder, Array[@h1.Header]) -> Bytes
+
+pub fn encode_diagnostic(Encoder, Array[@h1.Header]) -> HpackDiagnostic
 
 // Errors
 pub(all) suberror HpackError {
@@ -42,6 +46,57 @@ pub(all) struct Encoder {
   mut next_index : Int32
 }
 pub fn Encoder::new(Int32) -> Self
+
+pub(all) struct HpackDiagnostic {
+  operation : String
+  headers : Array[@h1.Header]
+  encoded : Bytes
+  table_size : Int32
+  dynamic_size : Int32
+  dynamic_before : Array[HpackTableEntry]
+  dynamic_after : Array[HpackTableEntry]
+  events : Array[HpackEvent]
+  issue : HpackIssue?
+} derive(Eq, @debug.Debug)
+pub fn HpackDiagnostic::equal(Self, Self) -> Bool
+pub fn HpackDiagnostic::not_equal(Self, Self) -> Bool
+pub fn HpackDiagnostic::to_repr(Self) -> @debug.Repr
+
+pub(all) struct HpackEvent {
+  mut index : Int32
+  mut kind : String
+  mut table : String
+  mut table_index : Int32
+  mut name : String
+  mut value : String
+  mut name_huffman : Bool
+  mut value_huffman : Bool
+  mut indexed_name : Bool
+  mut incremental : Bool
+  mut table_action : String
+} derive(Eq, @debug.Debug)
+pub fn HpackEvent::equal(Self, Self) -> Bool
+pub fn HpackEvent::not_equal(Self, Self) -> Bool
+pub fn HpackEvent::to_repr(Self) -> @debug.Repr
+
+pub(all) struct HpackIssue {
+  code : String
+  message : String
+  offset : Int32
+} derive(Eq, @debug.Debug)
+pub fn HpackIssue::equal(Self, Self) -> Bool
+pub fn HpackIssue::not_equal(Self, Self) -> Bool
+pub fn HpackIssue::to_repr(Self) -> @debug.Repr
+
+pub(all) struct HpackTableEntry {
+  index : Int32
+  name : String
+  value : String
+  size : Int32
+} derive(Eq, @debug.Debug)
+pub fn HpackTableEntry::equal(Self, Self) -> Bool
+pub fn HpackTableEntry::not_equal(Self, Self) -> Bool
+pub fn HpackTableEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

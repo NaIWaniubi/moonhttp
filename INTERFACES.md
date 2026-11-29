@@ -1,4 +1,4 @@
-# MoonHTTP 接口契约（v1）
+# MoonHTTP 接口契约（v2）
 
 ## H1（`@moonhttp.h1`）
 
@@ -29,6 +29,42 @@ pub fn encode_response(response : Response) -> Bytes
 - chunked 严格校验 chunk size、扩展、CRLF、终止块和 trailer 名称。
 - 请求行/响应行、header 行、chunk 行均有长度上限；header 数量最多 100。
 
+### H1 诊断
+
+```mbt
+pub(all) struct BodyDiagnostic {
+  framing : String
+  length : Int
+  preview : String
+  preview_hex : String
+}
+pub(all) struct ChunkDiagnostic { size : Int, preview : String, preview_hex : String }
+pub(all) struct H1Issue { code : String, message : String, offset : Int }
+pub(all) struct H1Diagnostic {
+  message_type : String
+  start_line : String
+  verb : String
+  target : String
+  version : String
+  status : Int
+  reason : String
+  headers : Array[Header]
+  body : BodyDiagnostic
+  chunks : Array[ChunkDiagnostic]
+  trailers : Array[Header]
+  consumed : Int
+  remaining : Int
+  issue : H1Issue?
+}
+pub fn inspect_request(data : Bytes) -> H1Diagnostic
+pub fn inspect_response(data : Bytes) -> H1Diagnostic
+pub fn inspect(data : Bytes) -> H1Diagnostic
+```
+
+- `inspect` 在核心内自动识别 request/response。
+- `framing` 为 `content-length`、`chunked`、`none` 或错误时的 `unknown`。
+- preview 最多 256 字节；错误 offset 对 start line、header、length、chunk 冲突、截断给出稳定位置。
+
 ## HPACK（`@moonhttp.hpack`）
 
 ```mbt
@@ -54,6 +90,43 @@ pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackE
 - 编码器默认输出 Huffman 字符串；解码器同时接受 Huffman 与原始字符串。
 - 动态表有界；超大条目会清空旧表，淘汰按最旧条目进行。
 
+### HPACK 诊断
+
+```mbt
+pub(all) struct HpackTableEntry { index : Int, name : String, value : String, size : Int }
+pub(all) struct HpackEvent {
+  mut index : Int
+  mut kind : String
+  mut table : String
+  mut table_index : Int
+  mut name : String
+  mut value : String
+  mut name_huffman : Bool
+  mut value_huffman : Bool
+  mut indexed_name : Bool
+  mut incremental : Bool
+  mut table_action : String
+}
+pub(all) struct HpackIssue { code : String, message : String, offset : Int }
+pub(all) struct HpackDiagnostic {
+  operation : String
+  headers : Array[@h1.Header]
+  encoded : Bytes
+  table_size : Int
+  dynamic_size : Int
+  dynamic_before : Array[HpackTableEntry]
+  dynamic_after : Array[HpackTableEntry]
+  events : Array[HpackEvent]
+  issue : HpackIssue?
+}
+pub fn encode_diagnostic(encoder : Encoder, headers : Array[@h1.Header]) -> HpackDiagnostic
+pub fn decode_diagnostic(decoder : Decoder, data : Bytes) -> HpackDiagnostic
+```
+
+- `kind` 为 `indexed`、`literal`、`table-size`。
+- `table` 为 `static`、`dynamic`、`none`；`table_action` 为 `insert`、`clear`、`resize`、`none`。
+- Huffman 标记区分 name/value；错误诊断保留部分 events 与错误 offset。
+
 ## H2（`@moonhttp.h2`）
 
 ```mbt
@@ -61,12 +134,7 @@ pub(all) enum FrameType {
   Data, Headers, Priority, RstStream, Settings, PushPromise,
   Ping, GoAway, WindowUpdate, Continuation, Unknown(Int)
 }
-pub(all) struct Frame {
-  kind : FrameType
-  flags : Int
-  stream_id : Int
-  payload : Bytes
-}
+pub(all) struct Frame { kind : FrameType, flags : Int, stream_id : Int, payload : Bytes }
 pub(all) struct Stream {
   id : Int
   mut state : StreamState
@@ -84,12 +152,7 @@ pub(all) enum Event {
 pub fn Connection::new(is_client : Bool) -> Connection
 pub fn Connection::handle_frame(self : Connection, frame : Frame) -> Array[Event] raise H2Error
 pub fn Connection::open_stream(self : Connection, headers : Array[@h1.Header]) -> Int raise H2Error
-pub fn Connection::send_data(
-  self : Connection,
-  stream_id : Int,
-  data : Bytes,
-  end_stream : Bool,
-) -> Array[Frame] raise H2Error
+pub fn Connection::send_data(self : Connection, stream_id : Int, data : Bytes, end_stream : Bool) -> Array[Frame] raise H2Error
 pub fn Connection::take_frames(self : Connection) -> Array[Frame]
 ```
 
@@ -97,7 +160,59 @@ pub fn Connection::take_frames(self : Connection) -> Array[Frame]
 - 支持 SETTINGS、HEADERS/DATA、PADDED、PRIORITY 跳过、CONTINUATION、RST_STREAM、PING、GOAWAY、WINDOW_UPDATE。
 - 未知帧类型按 RFC 7540 忽略并保留类型值，供抓包工具显示。
 - `send_data` 按对端 MAX_FRAME_SIZE 分帧，并要求连接与流窗口一次性覆盖全部输入。
-- 事件包括 Headers/Data/Reset/GoAway/Settings/WindowUpdate。
+
+### H2 快照与 trace
+
+```mbt
+pub(all) struct StreamSnapshot {
+  id : Int
+  state : StreamState
+  send_window : Int64
+  recv_window : Int64
+}
+pub(all) struct ConnectionSnapshot {
+  state : String
+  send_window : Int64
+  recv_window : Int64
+  initial_window_size : Int64
+  peer_max_frame_size : Int
+  next_stream_id : Int
+  continuation_stream : Int?
+  streams : Array[StreamSnapshot]
+}
+pub(all) struct FrameSnapshot {
+  index : Int
+  offset : Int
+  kind : FrameType
+  flags : Int
+  stream_id : Int
+  length : Int
+  payload : Bytes
+  payload_preview : String
+}
+pub(all) struct FrameTrace {
+  index : Int
+  offset : Int
+  frame : FrameSnapshot
+  before : ConnectionSnapshot
+  after : ConnectionSnapshot
+  events : Array[Event]
+  settings : Array[(Int, Int)]
+}
+pub(all) struct H2Issue { code : String, message : String, offset : Int }
+pub(all) struct H2Diagnostic {
+  frames : Array[FrameSnapshot]
+  trace : Array[FrameTrace]
+  connection : ConnectionSnapshot
+  issue : H2Issue?
+}
+pub fn Connection::snapshot(self : Connection) -> ConnectionSnapshot
+pub fn trace_frames(self : Connection, data : Bytes) -> H2Diagnostic
+```
+
+- `snapshot` 只读，不修改连接；streams 按 id 升序。
+- `trace_frames` 在核心内逐帧解析、调用状态机并记录前后快照；前端不推算窗口或流状态。
+- Connection state 为 `open`、`continuation`、`goaway`；错误 offset 指向当前帧起点。
 
 ## CLI / Demo
 
@@ -107,10 +222,23 @@ moonhttp h2-frames FILE
 moonhttp hpack-encode NAME=VALUE...
 moonhttp hpack-decode HEX
 moonhttp bench [--streams N] [--bytes N]
+
+moonhttp-web h1 HEX
+moonhttp-web h2 HEX
+moonhttp-web xray h1 HEX
+moonhttp-web xray h2 HEX
+moonhttp-web xray hpack HEX
+moonhttp-web xray hpack-encode NAME=VALUE...
 ```
 
 TLS 边界：核心只处理明文 octet stream 与完整帧/消息，不实现 TLS 握手、TCP socket 服务或浏览器原始 H2 连接。
 
-## WASM
+## WASM / `moonhttp-web-v2`
 
-`src/web` 将 H1/HPACK/H2 核心编到 WASM；浏览器 Demo 接受十六进制抓包字节并显示解析结果。WASM 不直接拥有 TCP/TLS。
+- 统一信封：`protocol`、`kind`、`ok`、`input_hex`、`result`、`error`。
+- H1 result：`message_type`、`start_line`、`headers`、`framing`、`body`、`chunks`、`trailers`、`consumed`、`remaining`。
+- H2 result：`frame_count`、`frames`、`trace`、`settings`、`connection`、`streams`。
+- HPACK result：`operation`、`headers`、`encoded_hex`、`table_size`、`dynamic_size`、`dynamic_before`、`dynamic_after`、`events`。
+- error：`domain`、`code`、`message`、`offset`。
+
+WASM 不直接拥有 TCP/TLS；`web/app.mjs` 只把核心 JSON 转成视图模型，不实现 HTTP/HPACK 语义。

@@ -3,4 +3,5 @@ import {
   "MoonBitNine/moonhttp/src/hpack" @hpack,
   "moonbitlang/core/hashmap",
   "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
 }

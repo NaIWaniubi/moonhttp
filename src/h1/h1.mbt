@@ -19,6 +19,42 @@ pub(all) struct Response {
   body : Bytes
 } derive(Eq, Debug)
 
+pub(all) struct BodyDiagnostic {
+  framing : String
+  length : Int
+  preview : String
+  preview_hex : String
+} derive(Eq, Debug)
+
+pub(all) struct ChunkDiagnostic {
+  size : Int
+  preview : String
+  preview_hex : String
+} derive(Eq, Debug)
+
+pub(all) struct H1Issue {
+  code : String
+  message : String
+  offset : Int
+} derive(Eq, Debug)
+
+pub(all) struct H1Diagnostic {
+  message_type : String
+  start_line : String
+  verb : String
+  target : String
+  version : String
+  status : Int
+  reason : String
+  headers : Array[Header]
+  body : BodyDiagnostic
+  chunks : Array[ChunkDiagnostic]
+  trailers : Array[Header]
+  consumed : Int
+  remaining : Int
+  issue : H1Issue?
+} derive(Eq, Debug)
+
 pub(all) suberror HttpError {
   InvalidLine
   InvalidHeader
@@ -93,6 +129,102 @@ fn get_header(headers : Array[Header], name : String) -> String? {
   None
 }
 
+fn has_header(headers : Array[Header], name : String) -> Bool {
+  for header in headers {
+    if header.name.to_lower() == name.to_lower() { return true }
+  }
+  false
+}
+
+fn hex(data : Bytes) -> String {
+  let digits = "0123456789abcdef".to_array()
+  let out = StringBuilder::StringBuilder()
+  for byte in data.iter() {
+    let value = byte.to_int()
+    out.write_char(digits[(value >> 4) & 0x0F])
+    out.write_char(digits[value & 0x0F])
+  }
+  out.to_string()
+}
+
+fn preview(data : Bytes) -> (String, String) {
+  let end = data.length().min(256)
+  let bytes = data.get_view(start=0, end=end).unwrap().to_owned()
+  (@utf8.decode_lossy(bytes), hex(bytes))
+}
+
+fn body_start_offset(data : Bytes) -> Int {
+  let mut i = 0
+  while i + 3 < data.length() {
+    if data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10 {
+      return i + 4
+    }
+    i += 1
+  }
+  data.length()
+}
+
+fn start_line_text(data : Bytes) -> String {
+  let end = find_crlf(data, 0) catch { _ => data.length() }
+  line_text(data, 0, end) catch { _ => @utf8.decode_lossy(data) }
+}
+
+fn header_value_offset(data : Bytes, target : String) -> Int {
+  let mut pos = 0
+  while pos < data.length() {
+    let end = find_crlf(data, pos) catch { _ => return data.length() }
+    if end == pos { return data.length() }
+    let line = line_text(data, pos, end) catch { _ => return pos }
+    match line.split_once(":") {
+      Some((name, _)) => {
+        if name.to_lower() == target.to_lower() {
+          return pos + name.to_array().length() + 1
+        }
+      }
+      None => return pos
+    }
+    pos = end + 2
+  }
+  data.length()
+}
+
+fn issue_code(error : HttpError) -> String {
+  match error {
+    InvalidLine => "InvalidLine"
+    InvalidHeader => "InvalidHeader"
+    InvalidLength => "InvalidLength"
+    InvalidChunk => "InvalidChunk"
+    Truncated => "Truncated"
+    ConflictingFraming => "ConflictingFraming"
+  }
+}
+
+fn locate_issue(data : Bytes, error : HttpError) -> Int {
+  match error {
+    InvalidLine => 0
+    InvalidHeader => {
+      let end = find_crlf(data, 0) catch { _ => return data.length() }
+      end + 2
+    }
+    InvalidLength => header_value_offset(data, "content-length")
+    InvalidChunk => body_start_offset(data)
+    Truncated => data.length()
+    ConflictingFraming => {
+      let transfer = header_value_offset(data, "transfer-encoding")
+      if transfer < data.length() { transfer } else { header_value_offset(data, "content-length") }
+    }
+  }
+}
+
+fn body_framing(headers : Array[Header]) -> String {
+  match get_header(headers, "transfer-encoding") {
+    Some(value) if value.to_lower().contains("chunked") => return "chunked"
+    _ => ()
+  }
+  if has_header(headers, "content-length") { return "content-length" }
+  "none"
+}
+
 fn content_length(headers : Array[Header]) -> Int raise HttpError {
   let mut found : Int? = None
   for header in headers {
@@ -109,9 +241,14 @@ fn content_length(headers : Array[Header]) -> Int raise HttpError {
   match found { Some(value) => value; None => 0 }
 }
 
-fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
+fn decode_chunked_diagnostic(
+  data : Bytes,
+  start : Int,
+) -> (Bytes, Int, Array[ChunkDiagnostic], Array[Header]) raise HttpError {
   let mut pos = start
   let output : Array[Byte] = []
+  let chunks : Array[ChunkDiagnostic] = []
+  let trailers : Array[Header] = []
   while true {
     let line_end = find_crlf(data, pos)
     if line_end - pos > 8192 { raise HttpError::InvalidChunk }
@@ -123,12 +260,14 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
     if size == 0 {
       while true {
         let trailer_end = find_crlf(data, pos)
-        if trailer_end == pos { return (Bytes::from_array(output[:]), pos + 2) }
+        if trailer_end == pos { return (Bytes::from_array(output[:]), pos + 2, chunks, trailers) }
         if trailer_end - pos > 8192 { raise HttpError::InvalidChunk }
         let trailer = line_text(data, pos, trailer_end)
         match trailer.split_once(":") {
-          Some((name, _)) => {
-            if !header_name_valid(name.to_owned()) { raise HttpError::InvalidChunk }
+          Some((name, value)) => {
+            let owned_name = name.to_owned()
+            if !header_name_valid(owned_name) { raise HttpError::InvalidChunk }
+            trailers.push({ name: owned_name, value: value.trim().to_owned() })
           }
           None => raise HttpError::InvalidChunk
         }
@@ -136,12 +275,20 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
       }
     }
     if pos + size + 2 > data.length() { raise HttpError::Truncated }
-    for i in 0..<size { output.push(data[pos + i]) }
+    let chunk = data.get_view(start=pos, end=pos + size).unwrap().to_owned()
+    let (chunk_preview, chunk_preview_hex) = preview(chunk)
+    chunks.push({ size, preview: chunk_preview, preview_hex: chunk_preview_hex })
+    for byte in chunk.iter() { output.push(byte) }
     pos += size
     if data[pos] != 13 || data[pos + 1] != 10 { raise HttpError::InvalidChunk }
     pos += 2
   }
   raise HttpError::Truncated
+}
+
+fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
+  let (body, consumed, _, _) = decode_chunked_diagnostic(data, start)
+  (body, consumed)
 }
 
 fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, Int) raise HttpError {
@@ -189,6 +336,92 @@ pub fn parse_response(data : Bytes) -> (Response, Int) raise HttpError {
   ({ status, reason, version: parts[0].to_owned(), headers, body }, consumed)
 }
 
+fn h1_failure(message_type : String, data : Bytes, error : HttpError) -> H1Diagnostic {
+  let (preview_text, preview_hex) = preview(b"")
+  {
+    message_type,
+    start_line: start_line_text(data),
+    verb: "",
+    target: "",
+    version: "",
+    status: 0,
+    reason: "",
+    headers: [],
+    body: { framing: "unknown", length: 0, preview: preview_text, preview_hex },
+    chunks: [],
+    trailers: [],
+    consumed: 0,
+    remaining: data.length(),
+    issue: Some({ code: issue_code(error), message: error.to_string(), offset: locate_issue(data, error) }),
+  }
+}
+
+fn chunk_diagnostics(
+  data : Bytes,
+  framing : String,
+) -> (Array[ChunkDiagnostic], Array[Header]) {
+  if framing != "chunked" { return ([], []) }
+  let (_, _, chunks, trailers) = decode_chunked_diagnostic(data, body_start_offset(data)) catch {
+    _ => return ([], [])
+  }
+  (chunks, trailers)
+}
+
+pub fn inspect_request(data : Bytes) -> H1Diagnostic {
+  let (request, consumed) = try parse_request(data) catch { error => return h1_failure("request", data, error) }
+  let framing = body_framing(request.headers)
+  let (body_preview, body_preview_hex) = preview(request.body)
+  let (chunks, trailers) = chunk_diagnostics(data, framing)
+  {
+    message_type: "request",
+    start_line: start_line_text(data),
+    verb: request.verb,
+    target: request.target,
+    version: request.version,
+    status: 0,
+    reason: "",
+    headers: request.headers,
+    body: { framing, length: request.body.length(), preview: body_preview, preview_hex: body_preview_hex },
+    chunks,
+    trailers,
+    consumed,
+    remaining: data.length() - consumed,
+    issue: None,
+  }
+}
+
+pub fn inspect_response(data : Bytes) -> H1Diagnostic {
+  let (response, consumed) = try parse_response(data) catch { error => return h1_failure("response", data, error) }
+  let framing = body_framing(response.headers)
+  let (body_preview, body_preview_hex) = preview(response.body)
+  let (chunks, trailers) = chunk_diagnostics(data, framing)
+  {
+    message_type: "response",
+    start_line: start_line_text(data),
+    verb: "",
+    target: "",
+    version: response.version,
+    status: response.status,
+    reason: response.reason,
+    headers: response.headers,
+    body: { framing, length: response.body.length(), preview: body_preview, preview_hex: body_preview_hex },
+    chunks,
+    trailers,
+    consumed,
+    remaining: data.length() - consumed,
+    issue: None,
+  }
+}
+
+pub fn inspect(data : Bytes) -> H1Diagnostic {
+  let request = inspect_request(data)
+  match request.issue {
+    None => return request
+    Some(issue) if issue.code != "InvalidLine" => return request
+    Some(_) => inspect_response(data)
+  }
+}
+
 pub fn encode_request(request : Request) -> Bytes {
   let out = StringBuilder::StringBuilder()
   out.write_string(request.verb + " " + request.target + " " + request.version + "\r\n")
@@ -215,6 +448,14 @@ pub fn encode_response(response : Response) -> Bytes {
 
 pub extend Header with Eq::{equal, not_equal}
 pub extend Header with @debug.Debug::{to_repr}
+pub extend BodyDiagnostic with Eq::{equal, not_equal}
+pub extend BodyDiagnostic with @debug.Debug::{to_repr}
+pub extend ChunkDiagnostic with Eq::{equal, not_equal}
+pub extend ChunkDiagnostic with @debug.Debug::{to_repr}
+pub extend H1Issue with Eq::{equal, not_equal}
+pub extend H1Issue with @debug.Debug::{to_repr}
+pub extend H1Diagnostic with Eq::{equal, not_equal}
+pub extend H1Diagnostic with @debug.Debug::{to_repr}
 pub extend Request with Eq::{equal, not_equal}
 pub extend Request with @debug.Debug::{to_repr}
 pub extend Response with Eq::{equal, not_equal}

@@ -116,3 +116,69 @@ test "HTTP/2 rejects flow-control window overflow" {
   let _ = connection.handle_frame(overflow) catch { _ => return () }
   fail("window overflow accepted")
 }
+
+test "HTTP/2 trace captures multi-frame state transitions and windows" {
+  let encoder = @hpack.Encoder::new(4096)
+  let block = @hpack.encode(encoder, [
+    { name: ":method", value: "GET" },
+    { name: ":path", value: "/" },
+  ])
+  let frames : Array[@h2.Frame] = [
+    { kind: @h2.FrameType::Settings, flags: 0, stream_id: 0, payload: b"" },
+    { kind: @h2.FrameType::Headers, flags: 0x04, stream_id: 1, payload: block },
+    { kind: @h2.FrameType::Data, flags: 0x01, stream_id: 1, payload: b"ok" },
+  ]
+  let raw : Array[Byte] = []
+  for frame in frames {
+    for byte in @h2.encode_frame(frame).iter() { raw.push(byte) }
+  }
+  let connection = @h2.Connection::new(false)
+  let report = connection.trace_frames(Bytes::from_array(raw[:]))
+  assert_eq(report.issue, None)
+  assert_eq(report.frames.length(), 3)
+  assert_eq(report.trace.length(), 3)
+  assert_eq(report.trace[0].frame.kind, @h2.FrameType::Settings)
+  assert_eq(report.trace[1].events.length(), 1)
+  assert_eq(report.trace[1].after.streams[0].state, @h2.StreamState::Open)
+  assert_eq(report.trace[2].after.streams[0].state, @h2.StreamState::HalfClosedRemote)
+  assert_eq(report.connection.recv_window, 65_533L)
+  assert_eq(report.connection.streams[0].recv_window, 65_533L)
+}
+
+test "HTTP/2 snapshot is read-only and sorted by stream id" {
+  let connection = @h2.Connection::new(true)
+  let first = connection.open_stream(([] : Array[@h1.Header]))
+  let second = connection.open_stream(([] : Array[@h1.Header]))
+  let snapshot = connection.snapshot()
+  assert_eq(snapshot.streams.length(), 2)
+  assert_eq(snapshot.streams[0].id, first)
+  assert_eq(snapshot.streams[1].id, second)
+  assert_eq(snapshot.send_window, 65_535L)
+  assert_eq(snapshot.recv_window, 65_535L)
+  assert_eq(connection.snapshot().send_window, snapshot.send_window)
+}
+
+test "HTTP/2 trace errors include frame offset" {
+  let connection = @h2.Connection::new(false)
+  let report = connection.trace_frames(b"\x00\x00")
+  match report.issue {
+    Some(issue) => {
+      assert_eq(issue.code, "Truncated")
+      assert_eq(issue.offset, 0)
+    }
+    None => fail("missing HTTP/2 issue")
+  }
+}
+
+test "HTTP/2 GOAWAY moves connection snapshot out of open state" {
+  let connection = @h2.Connection::new(false)
+  let frame : @h2.Frame = {
+    kind: @h2.FrameType::GoAway,
+    flags: 0,
+    stream_id: 0,
+    payload: b"\x00\x00\x00\x01\x00\x00\x00\x00",
+  }
+  let report = connection.trace_frames(@h2.encode_frame(frame))
+  assert_eq(report.issue, None)
+  assert_eq(report.connection.state, "goaway")
+}

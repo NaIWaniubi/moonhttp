@@ -60,12 +60,29 @@ pub(all) struct Connection {
   mut continuation_stream : Int32?
   mut continuation_flags : Int32
   mut continuation : Array[Byte]
+  mut peer_goaway : Bool
 }
 pub fn Connection::handle_frame(Self, Frame) -> Array[Event] raise H2Error
 pub fn Connection::new(Bool) -> Self
 pub fn Connection::open_stream(Self, Array[@h1.Header]) -> Int32 raise H2Error
 pub fn Connection::send_data(Self, Int32, Bytes, Bool) -> Array[Frame] raise H2Error
+pub fn Connection::snapshot(Self) -> ConnectionSnapshot
 pub fn Connection::take_frames(Self) -> Array[Frame]
+pub fn Connection::trace_frames(Self, Bytes) -> H2Diagnostic
+
+pub(all) struct ConnectionSnapshot {
+  state : String
+  send_window : Int64
+  recv_window : Int64
+  initial_window_size : Int64
+  peer_max_frame_size : Int32
+  next_stream_id : Int32
+  continuation_stream : Int32?
+  streams : Array[StreamSnapshot]
+} derive(Eq, @debug.Debug)
+pub fn ConnectionSnapshot::equal(Self, Self) -> Bool
+pub fn ConnectionSnapshot::not_equal(Self, Self) -> Bool
+pub fn ConnectionSnapshot::to_repr(Self) -> @debug.Repr
 
 pub(all) enum Event {
   Headers(Int32, Array[@h1.Header])
@@ -89,6 +106,33 @@ pub fn Frame::equal(Self, Self) -> Bool
 pub fn Frame::not_equal(Self, Self) -> Bool
 pub fn Frame::to_repr(Self) -> @debug.Repr
 
+pub(all) struct FrameSnapshot {
+  index : Int32
+  offset : Int32
+  kind : FrameType
+  flags : Int32
+  stream_id : Int32
+  length : Int32
+  payload : Bytes
+  payload_preview : String
+} derive(Eq, @debug.Debug)
+pub fn FrameSnapshot::equal(Self, Self) -> Bool
+pub fn FrameSnapshot::not_equal(Self, Self) -> Bool
+pub fn FrameSnapshot::to_repr(Self) -> @debug.Repr
+
+pub(all) struct FrameTrace {
+  index : Int32
+  offset : Int32
+  frame : FrameSnapshot
+  before : ConnectionSnapshot
+  after : ConnectionSnapshot
+  events : Array[Event]
+  settings : Array[(Int32, Int32)]
+} derive(Eq, @debug.Debug)
+pub fn FrameTrace::equal(Self, Self) -> Bool
+pub fn FrameTrace::not_equal(Self, Self) -> Bool
+pub fn FrameTrace::to_repr(Self) -> @debug.Repr
+
 pub(all) enum FrameType {
   Data
   Headers
@@ -106,6 +150,25 @@ pub fn FrameType::equal(Self, Self) -> Bool
 pub fn FrameType::not_equal(Self, Self) -> Bool
 pub fn FrameType::to_repr(Self) -> @debug.Repr
 
+pub(all) struct H2Diagnostic {
+  frames : Array[FrameSnapshot]
+  trace : Array[FrameTrace]
+  connection : ConnectionSnapshot
+  issue : H2Issue?
+} derive(Eq, @debug.Debug)
+pub fn H2Diagnostic::equal(Self, Self) -> Bool
+pub fn H2Diagnostic::not_equal(Self, Self) -> Bool
+pub fn H2Diagnostic::to_repr(Self) -> @debug.Repr
+
+pub(all) struct H2Issue {
+  code : String
+  message : String
+  offset : Int32
+} derive(Eq, @debug.Debug)
+pub fn H2Issue::equal(Self, Self) -> Bool
+pub fn H2Issue::not_equal(Self, Self) -> Bool
+pub fn H2Issue::to_repr(Self) -> @debug.Repr
+
 pub(all) struct Stream {
   id : Int32
   mut state : StreamState
@@ -115,6 +178,16 @@ pub(all) struct Stream {
 pub fn Stream::equal(Self, Self) -> Bool
 pub fn Stream::not_equal(Self, Self) -> Bool
 pub fn Stream::to_repr(Self) -> @debug.Repr
+
+pub(all) struct StreamSnapshot {
+  id : Int32
+  state : StreamState
+  send_window : Int64
+  recv_window : Int64
+} derive(Eq, @debug.Debug)
+pub fn StreamSnapshot::equal(Self, Self) -> Bool
+pub fn StreamSnapshot::not_equal(Self, Self) -> Bool
+pub fn StreamSnapshot::to_repr(Self) -> @debug.Repr
 
 pub(all) enum StreamState {
   Idle

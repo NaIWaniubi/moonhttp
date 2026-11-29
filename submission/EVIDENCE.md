@@ -5,10 +5,12 @@ Date: 2026-11-29. Toolchain: MoonBit 0.1.20261023 (3778465), Windows 10.0.22631 
 | Gate | Command | Result |
 |---|---|---|
 | Check | `moon check --deny-warn` | passed |
-| Tests | `moon test -j 1` | 22/22 passed |
+| Tests | `moon test -j 1` | 32/32 passed |
 | Native | `moon build --target native --release cmd/main` | passed |
-| WASM | `bash web/build.sh` | passed, 58,204 bytes |
+| WASM | `bash web/build.sh` | passed, 107,876 bytes |
 | WASM smoke | `node test/web_node_check.mjs` | H1 GET / and H2 SETTINGS passed |
+| v2 Node contracts | `node --test test/web_v2_ui_check.mjs test/web_v2_node_check.mjs` | 14/14 passed |
+| Browser X-Ray | `python -I test/web_ui_smoke.py` | H2 3 frames/1 stream; HPACK dynamic table; mobile overflow 0 |
 | Browser demo | local HTTP + real browser click | `web-demo.png` captured; H2 SETTINGS rendered from WASM |
 | HPACK cross-check | `python -I scripts/crosscheck.py` | Python ↔ MoonBit, Huffman/raw/Never-Indexed/table-size update passed |
 | H2 frame cross-check | hyperframe → MoonHTTP | SETTINGS/DATA/PING/WINDOW_UPDATE passed |
@@ -36,3 +38,78 @@ Raw logs are under `submission/evidence/`: `check.log`, `test.log`, `native.log`
 - 外部对拍与专项回归重新执行通过。
 - 使用新的 `git clone --no-hardlinks` 从最终提交重新构建，`moon update`、check、test、native、WASM 与 smoke 全部通过。
 - 原始日志：`evidence/final-gates.log`、`evidence/final-external.log`、`evidence/final-clean-clone.log`。
+
+## X-Ray v2 Builder 证据（2026-11-30）
+
+本轮 builder 只修改 `moonhttp/`，未运行 `moon build/check/test`，未提交 git。新增 H1/HPACK/H2 诊断 API、`moonhttp-web-v2` 信封、中文响应式实验室与 Node 契约。
+
+### 已执行：Node UI 契约红 → 绿
+
+红灯（`web/app.mjs` 尚不存在）：
+
+```text
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '...\moonhttp\web\app.mjs'
+tests 1 / pass 0 / fail 1 / skipped 0
+```
+
+绿灯：
+
+```text
+✔ 旧协议入口保持兼容，新 X-Ray 信封使用 v2 协议
+✔ H1 chunked 视图展示分块、尾部与 body preview
+✔ H2 多帧视图保留逐帧 trace、流状态与窗口
+✔ HPACK 动态表视图展示前后快照与 indexed/literal 事件
+✔ 畸形输入错误模型保留 code、message 与 offset
+✔ 中文实验室具备真实预设、可访问焦点与 reduced-motion
+ℹ tests 6 / pass 6 / fail 0 / skipped 0
+```
+
+命令：`node --test test/web_v2_ui_check.mjs`。
+
+### 已执行：WASM 核心契约红灯（旧产物）
+
+`web/main.wasm` 仍是 v1 产物，因此新 X-Ray 用例在当前构建产物上失败；这是预期红灯，不记为通过。
+
+```text
+✔ 旧 H1/H2 WASM 入口保持兼容
+✖ H1 X-Ray 解析 chunked、trailer 与 consumed
+✖ H1 X-Ray 自动识别响应与 content-length
+✖ H2 X-Ray 逐帧 trace 多帧状态与流控窗口
+✖ HPACK X-Ray 解析动态表前后快照与表示事件
+✖ HPACK X-Ray 编码路径返回 Huffman 与动态表诊断
+✖ 畸形输入返回统一错误模型与 offset
+ℹ tests 7 / pass 1 / fail 6 / skipped 0
+```
+
+命令：`node --test test/web_v2_node_check.mjs`。
+
+### 静态检查
+
+- `git -c core.whitespace=cr-at-eol diff --check`：通过。
+- `node --check web/app.mjs`、`web/main.mjs`、两个 v2 Node 契约：通过。
+- 新增 MoonBit 源码静态扫描未发现 `Result`/`Ok`/`Err` 误用或小写 `int` 字段；这不替代 MoonBit 编译器检查。
+
+### 主线程必须串行执行
+
+```bash
+moon check --deny-warn
+moon test -j 1
+moon build --target native --release cmd/main
+bash web/build.sh
+node test/web_node_check.mjs
+node test/web_v2_ui_check.mjs
+node test/web_v2_node_check.mjs
+python3 -I scripts/crosscheck.py
+```
+
+只有上述命令实际退出码为 0 后，才能把 v2 MoonBit 核心与 WASM 契约标记为通过。浏览器视觉/移动端/焦点/reduced-motion 尚未由本轮 builder 真实运行，不得宣称浏览器验收通过。
+
+## 主线程最终验收（2026-11-30）
+
+- `moon check --deny-warn` 通过；`moon test -j 1` 32/32 通过。
+- native release 与 WASM 构建通过，staged `web/main.wasm` 107,876 字节。
+- Node：旧协议 smoke、v2 UI 6/6、v2 核心 8/8，合计 14/14 通过。
+- 外部对拍：HPACK 双向、H2 帧、H1 response、mutation smoke 5/5 组通过。
+- 真实浏览器：H2 3 帧/1 流/3 个时间线事件，单步到 2/3；HPACK 动态表显示 `x-test=one`；移动端溢出 0，控制台错误 0。
+- 修复：H2 `trace_frames` 方法调用与接口元数据、H2 预设 END_STREAM 标志、测试状态期望；HPACK 未使用 `mut` 警告。
+- 原始证据：`evidence/protocol-xray-browser.json`、`protocol-xray-desktop.png`、`protocol-xray-mobile.png`。

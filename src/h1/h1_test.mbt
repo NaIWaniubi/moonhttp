@@ -39,3 +39,50 @@ test "invalid chunk trailer is rejected" {
   let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nNot-A-Trailer\r\n\r\n") catch { _ => return () }
   fail("invalid trailer accepted")
 }
+
+test "H1 diagnostic exposes chunked framing, chunks and trailers" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5\r\npedia\r\n0\r\nX-Test: ok\r\n\r\n"
+  let report = @h1.inspect_request(data)
+  assert_eq(report.issue, None)
+  assert_eq(report.message_type, "request")
+  assert_eq(report.body.framing, "chunked")
+  assert_eq(report.body.length, 9)
+  assert_eq(report.body.preview, "Wikipedia")
+  assert_eq(report.chunks.length(), 2)
+  assert_eq(report.chunks[1].size, 5)
+  assert_eq(report.trailers.length(), 1)
+  assert_eq(report.trailers[0].name, "X-Test")
+  assert_eq(report.remaining, 0)
+}
+
+test "H1 diagnostic exposes response start line and content-length framing" {
+  let report = @h1.inspect_response(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+  assert_eq(report.issue, None)
+  assert_eq(report.message_type, "response")
+  assert_eq(report.status, 200)
+  assert_eq(report.reason, "OK")
+  assert_eq(report.body.framing, "content-length")
+  assert_eq(report.body.preview, "hello")
+  assert_eq(report.consumed, 43)
+}
+
+test "H1 diagnostic errors include stable code and offset" {
+  let invalid = @h1.inspect_request(b"not-http\r\n\r\n")
+  assert_eq(invalid.issue is Some(_), true)
+  match invalid.issue {
+    Some(issue) => {
+      assert_eq(issue.code, "InvalidLine")
+      assert_eq(issue.offset, 0)
+    }
+    None => fail("missing H1 issue")
+  }
+  let truncated = b"GET / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhe"
+  let report = @h1.inspect_request(truncated)
+  match report.issue {
+    Some(issue) => {
+      assert_eq(issue.code, "Truncated")
+      assert_eq(issue.offset, truncated.length())
+    }
+    None => fail("missing truncated issue")
+  }
+}
