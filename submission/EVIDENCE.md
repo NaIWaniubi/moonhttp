@@ -29,3 +29,10 @@ Raw logs are under `submission/evidence/`: `check.log`, `test.log`, `native.log`
 
 - HPACK 整数改用 Int64 累加并限制到 Int 范围，字符串长度使用剩余字节数比较，避免溢出后切片 panic。
 - 回归：`40 7f 80 80 80 80 08` 返回 HpackError，总测试 22/22。
+
+## 最终总验收（2026-11-30）
+
+- 审查修复后重新执行串行 `check --deny-warn`、`test -j 1`、native release、WASM 与 CLI help，全部通过。
+- 外部对拍与专项回归重新执行通过。
+- 使用新的 `git clone --no-hardlinks` 从最终提交重新构建，`moon update`、check、test、native、WASM 与 smoke 全部通过。
+- 原始日志：`evidence/final-gates.log`、`evidence/final-external.log`、`evidence/final-clean-clone.log`。
