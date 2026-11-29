@@ -1,0 +1,286 @@
+pub(all) struct Encoder {
+  mut dynamic : Array[@h1.Header]
+  mut dynamic_size : Int
+  max_table_size : Int
+  mut next_index : Int
+}
+
+pub(all) struct Decoder {
+  mut dynamic : Array[@h1.Header]
+  mut dynamic_size : Int
+  max_table_size : Int
+  mut next_index : Int
+}
+
+pub(all) suberror HpackError {
+  Truncated
+  InvalidInteger
+  InvalidString
+  TableOverflow
+  HuffmanUnsupported
+} derive(Eq, Debug)
+
+pub impl Show for HpackError with fn output(self : HpackError, logger : &Logger) -> Unit {
+  match self {
+    Truncated => logger.write_string("truncated HPACK block")
+    InvalidInteger => logger.write_string("invalid HPACK integer")
+    InvalidString => logger.write_string("invalid HPACK string")
+    TableOverflow => logger.write_string("HPACK dynamic table overflow")
+    HuffmanUnsupported => logger.write_string("HPACK Huffman strings are not supported in v1")
+  }
+}
+
+let static_table : ReadOnlyArray[(String, String)] = [
+  (":authority", "www.example.com"),
+  (":method", "GET"),
+  (":method", "POST"),
+  (":path", "/"),
+  (":path", "/index.html"),
+  (":scheme", "http"),
+  (":scheme", "https"),
+  (":status", "200"),
+  (":status", "204"),
+  (":status", "206"),
+  (":status", "304"),
+  (":status", "400"),
+  (":status", "404"),
+  (":status", "500"),
+  ("accept-charset", "gzip, deflate"),
+  ("accept-encoding", "gzip, deflate"),
+  ("accept-language", ""),
+  ("accept-ranges", ""),
+  ("accept", ""),
+  ("access-control-allow-origin", ""),
+  ("age", ""),
+  ("allow", ""),
+  ("authorization", ""),
+  ("cache-control", ""),
+  ("content-disposition", ""),
+  ("content-encoding", ""),
+  ("content-language", ""),
+  ("content-length", ""),
+  ("content-location", ""),
+  ("content-range", ""),
+  ("content-type", ""),
+  ("cookie", ""),
+  ("date", ""),
+  ("etag", ""),
+  ("expect", ""),
+  ("expires", ""),
+  ("from", ""),
+  ("host", ""),
+  ("if-match", ""),
+  ("if-modified-since", ""),
+  ("if-none-match", ""),
+  ("if-range", ""),
+  ("if-unmodified-since", ""),
+  ("last-modified", ""),
+  ("link", ""),
+  ("location", ""),
+  ("max-forwards", ""),
+  ("proxy-authenticate", ""),
+  ("proxy-authorization", ""),
+  ("range", ""),
+  ("referer", ""),
+  ("refresh", ""),
+  ("retry-after", ""),
+  ("server", ""),
+  ("set-cookie", ""),
+  ("strict-transport-security", ""),
+  ("transfer-encoding", ""),
+  ("user-agent", ""),
+  ("vary", ""),
+  ("via", ""),
+  ("www-authenticate", ""),
+]
+
+fn entry_size(header : @h1.Header) -> Int {
+  @utf8.encode(header.name).length() + @utf8.encode(header.value).length() + 32
+}
+
+fn trim_table(encoder : Encoder) -> Unit {
+  let mut size = 0
+  for header in encoder.dynamic { size += entry_size(header) }
+  while size > encoder.max_table_size && encoder.dynamic.length() > 0 {
+    let removed = encoder.dynamic[0]
+    encoder.dynamic = encoder.dynamic[1:].to_owned()
+    size -= entry_size(removed)
+  }
+  encoder.dynamic_size = size
+}
+
+fn trim_decoder(decoder : Decoder) -> Unit {
+  let mut size = 0
+  for header in decoder.dynamic { size += entry_size(header) }
+  while size > decoder.max_table_size && decoder.dynamic.length() > 0 {
+    let removed = decoder.dynamic[0]
+    decoder.dynamic = decoder.dynamic[1:].to_owned()
+    size -= entry_size(removed)
+  }
+  decoder.dynamic_size = size
+}
+
+pub fn Encoder::new(max_table_size : Int) -> Encoder {
+  { dynamic: [], dynamic_size: 0, max_table_size: max_table_size.max(0), next_index: static_table.length() + 1 }
+}
+
+pub fn Decoder::new(max_table_size : Int) -> Decoder {
+  { dynamic: [], dynamic_size: 0, max_table_size: max_table_size.max(0), next_index: static_table.length() + 1 }
+}
+
+fn write_integer(out : Array[Byte], value : Int, prefix_bits : Int, first : Byte) -> Unit {
+  let mask = (1 << prefix_bits) - 1
+  if value < mask {
+    out.push((first.to_int() | value).to_byte())
+    return
+  }
+  out.push((first.to_int() | mask).to_byte())
+  let mut remaining = value - mask
+  while remaining >= 128 {
+    out.push(((remaining % 128) + 128).to_byte())
+    remaining = remaining / 128
+  }
+  out.push(remaining.to_byte())
+}
+
+fn read_integer(data : Bytes, pos : Int, prefix_bits : Int) -> (Int, Int) raise HpackError {
+  let mut cursor = pos
+  if cursor >= data.length() { raise HpackError::Truncated }
+  let mask = (1 << prefix_bits) - 1
+  let mut value = data[cursor].to_int() & mask
+  cursor += 1
+  if value < mask { return (value, cursor) }
+  let mut shift = 0
+  while true {
+    if cursor >= data.length() { raise HpackError::Truncated }
+    let byte = data[cursor].to_int()
+    cursor += 1
+    value = value + ((byte & 0x7F) << shift)
+    if byte < 128 { return (value, cursor) }
+    shift += 7
+    if shift > 28 { raise HpackError::InvalidInteger }
+  }
+  raise HpackError::InvalidInteger
+}
+
+fn write_string(out : Array[Byte], value : String) -> Unit {
+  let bytes = @utf8.encode(value)
+  write_integer(out, bytes.length(), 7, 0)
+  for byte in bytes.iter() { out.push(byte) }
+}
+
+fn read_string(data : Bytes, pos : Int) -> (String, Int) raise HpackError {
+  if pos >= data.length() { raise HpackError::Truncated }
+  if (data[pos].to_int() & 0x80) != 0 { raise HpackError::HuffmanUnsupported }
+  let (length, start) = read_integer(data, pos, 7)
+  if start + length > data.length() { raise HpackError::Truncated }
+  let view = data.get_view(start=start, end=start + length).unwrap()
+  let value = @utf8.decode(view) catch { _ => raise HpackError::InvalidString }
+  (value, start + length)
+}
+
+fn lookup(encoder : Encoder, header : @h1.Header) -> Int? {
+  for i in 0..<static_table.length() {
+    if static_table[i].0 == header.name && static_table[i].1 == header.value { return Some(i + 1) }
+  }
+  for i in 0..<encoder.dynamic.length() {
+    if encoder.dynamic[i].name == header.name && encoder.dynamic[i].value == header.value {
+      return Some(encoder.next_index + i)
+    }
+  }
+  None
+}
+
+fn lookup_name(encoder : Encoder, name : String) -> Int? {
+  for i in 0..<static_table.length() {
+    if static_table[i].0 == name { return Some(i + 1) }
+  }
+  for i in 0..<encoder.dynamic.length() {
+    if encoder.dynamic[i].name == name { return Some(encoder.next_index + i) }
+  }
+  None
+}
+
+pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {
+  let out : Array[Byte] = []
+  for header in headers {
+    match lookup(encoder, header) {
+      Some(index) => write_integer(out, index, 7, 0x80)
+      None => {
+        match lookup_name(encoder, header.name) {
+          Some(index) => {
+            write_integer(out, index, 6, 0x40)
+            write_string(out, header.value)
+          }
+          None => {
+            out.push(0x40)
+            write_string(out, header.name)
+            write_string(out, header.value)
+          }
+        }
+        let size = entry_size(header)
+        if size <= encoder.max_table_size {
+          let next : Array[@h1.Header] = [header]
+          for existing in encoder.dynamic { next.push(existing) }
+          encoder.dynamic = next
+          encoder.dynamic_size += size
+          trim_table(encoder)
+        }
+      }
+    }
+  }
+  Bytes::from_array(out[:])
+}
+
+fn decoder_entry(decoder : Decoder, index : Int) -> @h1.Header raise HpackError {
+  if index <= 0 { raise HpackError::InvalidInteger }
+  if index <= static_table.length() {
+    let (name, value) = static_table[index - 1]
+    return { name, value }
+  }
+  let dynamic_index = index - static_table.length() - 1
+  if dynamic_index >= decoder.dynamic.length() { raise HpackError::InvalidInteger }
+  decoder.dynamic[dynamic_index]
+}
+
+pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackError {
+  let headers : Array[@h1.Header] = []
+  let mut pos = 0
+  while pos < data.length() {
+    let first = data[pos].to_int()
+    if (first & 0x80) != 0 {
+      let (index, next) = read_integer(data, pos, 7)
+      headers.push(decoder_entry(decoder, index))
+      pos = next
+    } else if (first & 0x40) != 0 {
+      let (index, next) = read_integer(data, pos, 6)
+      let (name, value, after_value) = if index == 0 {
+        let (literal_name, after_name) = read_string(data, next)
+        let (literal_value, after_value) = read_string(data, after_name)
+        (literal_name, literal_value, after_value)
+      } else {
+        let name = decoder_entry(decoder, index).name
+        let (literal_value, after_value) = read_string(data, next)
+        (name, literal_value, after_value)
+      }
+      pos = after_value
+      let header : @h1.Header = { name, value }
+      headers.push(header)
+      let size = entry_size(header)
+      if size <= decoder.max_table_size {
+        let next : Array[@h1.Header] = [header]
+        for existing in decoder.dynamic { next.push(existing) }
+        decoder.dynamic = next
+        decoder.dynamic_size += size
+        trim_decoder(decoder)
+      }
+    } else {
+      raise HpackError::HuffmanUnsupported
+    }
+  }
+  headers
+}
+
+pub extend HpackError with Eq::{equal, not_equal}
+pub extend HpackError with @debug.Debug::{to_repr}
+pub extend HpackError with Show::{to_string, output}

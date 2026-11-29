@@ -1,0 +1,48 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MoonBitNine/moonhttp/src/hpack"
+
+import {
+  "MoonBitNine/moonhttp/src/h1",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode(Decoder, Bytes) -> Array[@h1.Header] raise HpackError
+
+pub fn encode(Encoder, Array[@h1.Header]) -> Bytes
+
+// Errors
+pub(all) suberror HpackError {
+  Truncated
+  InvalidInteger
+  InvalidString
+  TableOverflow
+  HuffmanUnsupported
+} derive(Eq, @debug.Debug)
+pub fn HpackError::equal(Self, Self) -> Bool
+pub fn HpackError::not_equal(Self, Self) -> Bool
+pub fn HpackError::output(Self, &Logger) -> Unit
+pub fn HpackError::to_repr(Self) -> @debug.Repr
+pub fn HpackError::to_string(Self) -> String
+pub impl Show for HpackError
+
+// Types and methods
+pub(all) struct Decoder {
+  mut dynamic : Array[@h1.Header]
+  mut dynamic_size : Int32
+  max_table_size : Int32
+  mut next_index : Int32
+}
+pub fn Decoder::new(Int32) -> Self
+
+pub(all) struct Encoder {
+  mut dynamic : Array[@h1.Header]
+  mut dynamic_size : Int32
+  max_table_size : Int32
+  mut next_index : Int32
+}
+pub fn Encoder::new(Int32) -> Self
+
+// Type aliases
+
+// Traits
