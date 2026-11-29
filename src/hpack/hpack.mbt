@@ -147,16 +147,17 @@ fn read_integer(data : Bytes, pos : Int, prefix_bits : Int) -> (Int, Int) raise 
   let mut cursor = pos
   if cursor >= data.length() { raise HpackError::Truncated }
   let mask = (1 << prefix_bits) - 1
-  let mut value = data[cursor].to_int() & mask
+  let mut value = (data[cursor].to_int() & mask).to_int64()
   cursor += 1
-  if value < mask { return (value, cursor) }
+  if value < mask.to_int64() { return (value.to_int(), cursor) }
   let mut shift = 0
   while true {
     if cursor >= data.length() { raise HpackError::Truncated }
     let byte = data[cursor].to_int()
     cursor += 1
-    value = value + ((byte & 0x7F) << shift)
-    if byte < 128 { return (value, cursor) }
+    value = value + ((byte & 0x7F).to_int64() << shift)
+    if value > 2_147_483_647L { raise HpackError::InvalidInteger }
+    if byte < 128 { return (value.to_int(), cursor) }
     shift += 7
     if shift > 28 { raise HpackError::InvalidInteger }
   }
@@ -226,7 +227,7 @@ fn read_string(data : Bytes, pos : Int) -> (String, Int) raise HpackError {
   if pos >= data.length() { raise HpackError::Truncated }
   let huffman = (data[pos].to_int() & 0x80) != 0
   let (length, start) = read_integer(data, pos, 7)
-  if start + length > data.length() { raise HpackError::Truncated }
+  if length > data.length() - start { raise HpackError::Truncated }
   let value = if huffman {
     decode_huffman(data, start, length)
   } else {

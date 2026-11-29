@@ -50,3 +50,9 @@ test "HPACK rejects truncated blocks" {
   let _ = @hpack.decode(decoder, b"\x41\x05ab") catch { _ => return () }
   fail("truncated HPACK accepted")
 }
+
+test "HPACK rejects overflowing integer encodings without panic" {
+  let decoder = @hpack.Decoder::new(4096)
+  let _ = @hpack.decode(decoder, b"\x40\x7f\x80\x80\x80\x80\x08") catch { _ => return }
+  fail("overflowing HPACK integer accepted")
+}
