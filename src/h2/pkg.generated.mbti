@@ -1,0 +1,131 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MoonBitNine/moonhttp/src/h2"
+
+import {
+  "MoonBitNine/moonhttp/src/h1",
+  "MoonBitNine/moonhttp/src/hpack",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/hashmap",
+}
+
+// Values
+pub fn encode_frame(Frame) -> Bytes
+
+pub fn encode_settings(Array[(Int32, Int32)]) -> Bytes
+
+pub let flag_ack : Int32
+
+pub let flag_end_headers : Int32
+
+pub let flag_end_stream : Int32
+
+pub let flag_padded : Int32
+
+pub let flag_priority : Int32
+
+pub fn parse_frame(Bytes) -> (Frame, Int32) raise H2Error
+
+pub fn parse_settings(Frame) -> Array[(Int32, Int32)] raise H2Error
+
+// Errors
+pub(all) suberror H2Error {
+  Truncated
+  InvalidFrame
+  InvalidStream
+  Protocol
+  FlowControl
+  Compression
+  InvalidSettings
+  Closed
+} derive(Eq, @debug.Debug)
+pub fn H2Error::equal(Self, Self) -> Bool
+pub fn H2Error::not_equal(Self, Self) -> Bool
+pub fn H2Error::output(Self, &Logger) -> Unit
+pub fn H2Error::to_repr(Self) -> @debug.Repr
+pub fn H2Error::to_string(Self) -> String
+pub impl Show for H2Error
+
+// Types and methods
+pub(all) struct Connection {
+  is_client : Bool
+  mut streams : @hashmap.HashMap[Int32, Stream]
+  encoder : @hpack.Encoder
+  decoder : @hpack.Decoder
+  mut next_stream_id : Int32
+  mut send_window : Int64
+  mut recv_window : Int64
+  mut peer_max_frame_size : Int32
+  mut initial_window_size : Int64
+  mut pending : Array[Frame]
+  mut continuation_stream : Int32?
+  mut continuation_flags : Int32
+  mut continuation : Array[Byte]
+}
+pub fn Connection::handle_frame(Self, Frame) -> Array[Event] raise H2Error
+pub fn Connection::new(Bool) -> Self
+pub fn Connection::open_stream(Self, Array[@h1.Header]) -> Int32 raise H2Error
+pub fn Connection::send_data(Self, Int32, Bytes, Bool) -> Array[Frame] raise H2Error
+pub fn Connection::take_frames(Self) -> Array[Frame]
+
+pub(all) enum Event {
+  Headers(Int32, Array[@h1.Header])
+  Data(Int32, Bytes)
+  Reset(Int32, Int32)
+  GoAway(Int32, Int32, Bytes)
+  Settings(Array[(Int32, Int32)])
+  WindowUpdate(Int32, Int32)
+} derive(Eq, @debug.Debug)
+pub fn Event::equal(Self, Self) -> Bool
+pub fn Event::not_equal(Self, Self) -> Bool
+pub fn Event::to_repr(Self) -> @debug.Repr
+
+pub(all) struct Frame {
+  kind : FrameType
+  flags : Int32
+  stream_id : Int32
+  payload : Bytes
+} derive(Eq, @debug.Debug)
+pub fn Frame::equal(Self, Self) -> Bool
+pub fn Frame::not_equal(Self, Self) -> Bool
+pub fn Frame::to_repr(Self) -> @debug.Repr
+
+pub(all) enum FrameType {
+  Data
+  Headers
+  Priority
+  RstStream
+  Settings
+  PushPromise
+  Ping
+  GoAway
+  WindowUpdate
+  Continuation
+} derive(Eq, @debug.Debug)
+pub fn FrameType::equal(Self, Self) -> Bool
+pub fn FrameType::not_equal(Self, Self) -> Bool
+pub fn FrameType::to_repr(Self) -> @debug.Repr
+
+pub(all) struct Stream {
+  id : Int32
+  mut state : StreamState
+  mut send_window : Int64
+  mut recv_window : Int64
+} derive(Eq, @debug.Debug)
+pub fn Stream::equal(Self, Self) -> Bool
+pub fn Stream::not_equal(Self, Self) -> Bool
+pub fn Stream::to_repr(Self) -> @debug.Repr
+
+pub(all) enum StreamState {
+  Idle
+  Open
+  HalfClosedLocal
+  HalfClosedRemote
+  Closed
+} derive(Eq, @debug.Debug)
+pub fn StreamState::equal(Self, Self) -> Bool
+pub fn StreamState::not_equal(Self, Self) -> Bool
+pub fn StreamState::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

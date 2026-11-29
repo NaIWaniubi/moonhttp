@@ -1,0 +1,489 @@
+pub(all) enum FrameType {
+  Data
+  Headers
+  Priority
+  RstStream
+  Settings
+  PushPromise
+  Ping
+  GoAway
+  WindowUpdate
+  Continuation
+} derive(Eq, Debug)
+
+pub(all) enum StreamState {
+  Idle
+  Open
+  HalfClosedLocal
+  HalfClosedRemote
+  Closed
+} derive(Eq, Debug)
+
+pub(all) struct Frame {
+  kind : FrameType
+  flags : Int
+  stream_id : Int
+  payload : Bytes
+} derive(Eq, Debug)
+
+pub(all) struct Stream {
+  id : Int
+  mut state : StreamState
+  mut send_window : Int64
+  mut recv_window : Int64
+} derive(Eq, Debug)
+
+pub(all) enum Event {
+  Headers(Int, Array[@h1.Header])
+  Data(Int, Bytes)
+  Reset(Int, Int)
+  GoAway(Int, Int, Bytes)
+  Settings(Array[(Int, Int)])
+  WindowUpdate(Int, Int)
+} derive(Eq, Debug)
+
+pub(all) struct Connection {
+  is_client : Bool
+  mut streams : @hashmap.HashMap[Int, Stream]
+  encoder : @hpack.Encoder
+  decoder : @hpack.Decoder
+  mut next_stream_id : Int
+  mut send_window : Int64
+  mut recv_window : Int64
+  mut peer_max_frame_size : Int
+  mut initial_window_size : Int64
+  mut pending : Array[Frame]
+  mut continuation_stream : Int?
+  mut continuation_flags : Int
+  mut continuation : Array[Byte]
+}
+
+pub(all) suberror H2Error {
+  Truncated
+  InvalidFrame
+  InvalidStream
+  Protocol
+  FlowControl
+  Compression
+  InvalidSettings
+  Closed
+} derive(Eq, Debug)
+
+pub impl Show for H2Error with fn output(self : H2Error, logger : &Logger) -> Unit {
+  match self {
+    Truncated => logger.write_string("truncated HTTP/2 frame")
+    InvalidFrame => logger.write_string("invalid HTTP/2 frame")
+    InvalidStream => logger.write_string("invalid HTTP/2 stream state")
+    Protocol => logger.write_string("HTTP/2 protocol error")
+    FlowControl => logger.write_string("HTTP/2 flow-control error")
+    Compression => logger.write_string("HTTP/2 header compression error")
+    InvalidSettings => logger.write_string("invalid HTTP/2 SETTINGS")
+    Closed => logger.write_string("HTTP/2 stream is closed")
+  }
+}
+
+pub let flag_end_stream : Int = 0x01
+pub let flag_ack : Int = 0x01
+pub let flag_end_headers : Int = 0x04
+pub let flag_padded : Int = 0x08
+pub let flag_priority : Int = 0x20
+
+fn read_u24(data : Bytes, offset : Int) -> Int {
+  (data[offset].to_int() << 16) | (data[offset + 1].to_int() << 8) | data[offset + 2].to_int()
+}
+
+fn write_u24(out : Array[Byte], value : Int) -> Unit {
+  out.push(((value >> 16) & 0xFF).to_byte())
+  out.push(((value >> 8) & 0xFF).to_byte())
+  out.push((value & 0xFF).to_byte())
+}
+
+fn read_u32(data : Bytes, offset : Int) -> Int {
+  (data[offset].to_int() << 24) |
+  (data[offset + 1].to_int() << 16) |
+  (data[offset + 2].to_int() << 8) |
+  data[offset + 3].to_int()
+}
+
+fn write_u32(out : Array[Byte], value : Int) -> Unit {
+  out.push(((value >> 24) & 0xFF).to_byte())
+  out.push(((value >> 16) & 0xFF).to_byte())
+  out.push(((value >> 8) & 0xFF).to_byte())
+  out.push((value & 0xFF).to_byte())
+}
+
+fn frame_type(value : Int) -> FrameType raise H2Error {
+  match value {
+    0 => Data
+    1 => Headers
+    2 => Priority
+    3 => RstStream
+    4 => Settings
+    5 => PushPromise
+    6 => Ping
+    7 => GoAway
+    8 => WindowUpdate
+    9 => Continuation
+    _ => raise H2Error::InvalidFrame
+  }
+}
+
+fn frame_type_code(kind : FrameType) -> Int {
+  match kind {
+    Data => 0
+    Headers => 1
+    Priority => 2
+    RstStream => 3
+    Settings => 4
+    PushPromise => 5
+    Ping => 6
+    GoAway => 7
+    WindowUpdate => 8
+    Continuation => 9
+  }
+}
+
+pub fn parse_frame(data : Bytes) -> (Frame, Int) raise H2Error {
+  if data.length() < 9 { raise H2Error::Truncated }
+  let length = read_u24(data, 0)
+  if length > 16_384 { raise H2Error::InvalidFrame }
+  let consumed = 9 + length
+  if data.length() < consumed { raise H2Error::Truncated }
+  let stream_field = read_u32(data, 5)
+  if (stream_field & 0x8000_0000) != 0 { raise H2Error::InvalidFrame }
+  let kind = frame_type(data[3].to_int())
+  let frame : Frame = {
+    kind,
+    flags: data[4].to_int(),
+    stream_id: stream_field & 0x7FFF_FFFF,
+    payload: data.get_view(start=9, end=consumed).unwrap().to_owned(),
+  }
+  (frame, consumed)
+}
+
+pub fn encode_frame(frame : Frame) -> Bytes {
+  if frame.stream_id < 0 || frame.stream_id > 0x7FFF_FFFF || frame.payload.length() > 0xFF_FFFF {
+    abort("invalid HTTP/2 frame fields")
+  }
+  let out : Array[Byte] = []
+  write_u24(out, frame.payload.length())
+  out.push(frame_type_code(frame.kind).to_byte())
+  out.push(frame.flags.to_byte())
+  write_u32(out, frame.stream_id)
+  for byte in frame.payload.iter() { out.push(byte) }
+  Bytes::from_array(out[:])
+}
+
+pub fn encode_settings(settings : Array[(Int, Int)]) -> Bytes {
+  let out : Array[Byte] = []
+  for (id, value) in settings {
+    write_u16(out, id)
+    write_u32(out, value)
+  }
+  Bytes::from_array(out[:])
+}
+
+fn write_u16(out : Array[Byte], value : Int) -> Unit {
+  out.push(((value >> 8) & 0xFF).to_byte())
+  out.push((value & 0xFF).to_byte())
+}
+
+pub fn parse_settings(frame : Frame) -> Array[(Int, Int)] raise H2Error {
+  if frame.kind != Settings || frame.stream_id != 0 || frame.payload.length() % 6 != 0 {
+    raise H2Error::InvalidSettings
+  }
+  let settings : Array[(Int, Int)] = []
+  let mut pos = 0
+  while pos < frame.payload.length() {
+    let id = (frame.payload[pos].to_int() << 8) | frame.payload[pos + 1].to_int()
+    let value = read_u32(frame.payload, pos + 2)
+    settings.push((id, value))
+    pos += 6
+  }
+  settings
+}
+
+pub fn Connection::new(is_client : Bool) -> Connection {
+  {
+    is_client,
+    streams: @hashmap.HashMap([]),
+    encoder: @hpack.Encoder::new(4096),
+    decoder: @hpack.Decoder::new(4096),
+    next_stream_id: if is_client { 1 } else { 2 },
+    send_window: 65_535L,
+    recv_window: 65_535L,
+    peer_max_frame_size: 16_384,
+    initial_window_size: 65_535L,
+    pending: [],
+    continuation_stream: None,
+    continuation_flags: 0,
+    continuation: [],
+  }
+}
+
+pub fn Connection::take_frames(self : Connection) -> Array[Frame] {
+  let frames = self.pending
+  self.pending = []
+  frames
+}
+
+pub fn Connection::open_stream(self : Connection, _headers : Array[@h1.Header]) -> Int raise H2Error {
+  let id = self.next_stream_id
+  if id > 0x7FFF_FFFF { raise H2Error::InvalidStream }
+  self.next_stream_id += 2
+  self.streams.set(id, { id, state: Open, send_window: self.initial_window_size, recv_window: 65_535L })
+  id
+}
+
+fn Connection::require_stream(self : Connection, id : Int) -> Stream raise H2Error {
+  if id == 0 { raise H2Error::InvalidStream }
+  match self.streams.get(id) {
+    Some(stream) => stream
+    None => raise H2Error::InvalidStream
+  }
+}
+
+fn unpadded_payload(frame : Frame) -> Bytes raise H2Error {
+  if (frame.flags & flag_padded) == 0 { return frame.payload }
+  if frame.payload.length() == 0 { raise H2Error::InvalidFrame }
+  let pad_length = frame.payload[0].to_int()
+  if pad_length + 1 > frame.payload.length() { raise H2Error::InvalidFrame }
+  frame.payload.get_view(start=1, end=frame.payload.length() - pad_length).unwrap().to_owned()
+}
+
+fn header_fragment(frame : Frame) -> Bytes raise H2Error {
+  let payload = unpadded_payload(frame)
+  if (frame.flags & flag_priority) == 0 { return payload }
+  if payload.length() < 5 { raise H2Error::InvalidFrame }
+  payload.get_view(start=5, end=payload.length()).unwrap().to_owned()
+}
+
+fn Connection::finish_headers(
+  self : Connection,
+  stream_id : Int,
+  flags : Int,
+  block : Bytes,
+) -> Array[Event] raise H2Error {
+  let stream = Connection::require_stream(self, stream_id)
+  let headers = @hpack.decode(self.decoder, block) catch {
+    _ => raise H2Error::Compression
+  }
+  if (flags & flag_end_stream) != 0 {
+    stream.state = if stream.state == HalfClosedLocal { Closed } else { HalfClosedRemote }
+  }
+  [Headers(stream_id, headers)]
+}
+
+fn Connection::handle_headers(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.stream_id == 0 { raise H2Error::InvalidStream }
+  if self.streams.get(frame.stream_id) is None {
+    let first_remote = if self.is_client { 2 } else { 1 }
+    if frame.stream_id < first_remote || frame.stream_id % 2 != first_remote % 2 {
+      raise H2Error::InvalidStream
+    }
+    self.streams.set(frame.stream_id, {
+      id: frame.stream_id,
+      state: Open,
+      send_window: self.initial_window_size,
+      recv_window: 65_535L,
+    })
+  }
+  let _ = Connection::require_stream(self, frame.stream_id)
+  let fragment = header_fragment(frame)
+  if (frame.flags & flag_end_headers) != 0 {
+    return Connection::finish_headers(self, frame.stream_id, frame.flags, fragment)
+  }
+  self.continuation_stream = Some(frame.stream_id)
+  self.continuation_flags = frame.flags
+  self.continuation = fragment.to_array()
+  []
+}
+
+fn Connection::handle_continuation(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  match self.continuation_stream {
+    None => raise H2Error::Protocol
+    Some(stream_id) => {
+      if frame.stream_id != stream_id { raise H2Error::Protocol }
+      for byte in frame.payload.iter() { self.continuation.push(byte) }
+      if self.continuation.length() > 65_536 { raise H2Error::Compression }
+      if (frame.flags & flag_end_headers) == 0 { return [] }
+      let block = Bytes::from_array(self.continuation[:])
+      let flags = self.continuation_flags
+      self.continuation_stream = None
+      self.continuation = []
+      Connection::finish_headers(self, stream_id, flags, block)
+    }
+  }
+}
+
+fn Connection::handle_data(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  let stream = Connection::require_stream(self, frame.stream_id)
+  if stream.state == Closed || stream.state == HalfClosedLocal {
+    raise H2Error::InvalidStream
+  }
+  let payload = unpadded_payload(frame)
+  let flow = payload.length().to_int64()
+  if flow > self.recv_window || flow > stream.recv_window { raise H2Error::FlowControl }
+  self.recv_window -= flow
+  stream.recv_window -= flow
+  if (frame.flags & flag_end_stream) != 0 {
+    stream.state = if stream.state == HalfClosedLocal { Closed } else { HalfClosedRemote }
+  }
+  [Data(frame.stream_id, payload)]
+}
+
+fn Connection::apply_settings(self : Connection, settings : Array[(Int, Int)]) -> Unit raise H2Error {
+  let mut new_initial = self.initial_window_size
+  for (id, value) in settings {
+    if id == 1 {
+      if value > 16_777_215 { raise H2Error::InvalidSettings }
+      self.peer_max_frame_size = value.max(16_384)
+    } else if id == 4 {
+      if value > 0x7FFF_FFFF { raise H2Error::InvalidSettings }
+      let next = value.to_int64()
+      let delta = next - new_initial
+      for (_, stream) in self.streams {
+        let adjusted = stream.send_window + delta
+        if adjusted > 2_147_483_647L || adjusted < -2_147_483_648L {
+          raise H2Error::FlowControl
+        }
+        stream.send_window = adjusted
+      }
+      new_initial = next
+    } else if id == 5 {
+      if value > 16_384 { raise H2Error::InvalidSettings }
+    }
+  }
+  self.initial_window_size = new_initial
+}
+
+fn Connection::handle_settings(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  let settings = parse_settings(frame)
+  if (frame.flags & flag_ack) != 0 {
+    if settings.length() != 0 { raise H2Error::InvalidSettings }
+    return []
+  }
+  Connection::apply_settings(self, settings)
+  self.pending.push({ kind: Settings, flags: flag_ack, stream_id: 0, payload: b"" })
+  [Settings(settings)]
+}
+
+fn increment_window(current : Int64, increment : Int) -> Int64 raise H2Error {
+  if increment <= 0 { raise H2Error::FlowControl }
+  let next = current + increment.to_int64()
+  if next > 2_147_483_647L { raise H2Error::FlowControl }
+  next
+}
+
+fn Connection::handle_window_update(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.payload.length() != 4 { raise H2Error::InvalidFrame }
+  let raw = read_u32(frame.payload, 0)
+  if (raw & 0x8000_0000) != 0 { raise H2Error::FlowControl }
+  let increment = raw & 0x7FFF_FFFF
+  if frame.stream_id == 0 {
+    self.send_window = increment_window(self.send_window, increment)
+  } else {
+    let stream = Connection::require_stream(self, frame.stream_id)
+    stream.send_window = increment_window(stream.send_window, increment)
+  }
+  [WindowUpdate(frame.stream_id, increment)]
+}
+
+fn Connection::handle_rst(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.payload.length() != 4 { raise H2Error::InvalidFrame }
+  let stream = Connection::require_stream(self, frame.stream_id)
+  let code = read_u32(frame.payload, 0)
+  stream.state = Closed
+  [Reset(frame.stream_id, code)]
+}
+
+fn Connection::handle_goaway(_self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.payload.length() < 8 { raise H2Error::InvalidFrame }
+  let last = read_u32(frame.payload, 0) & 0x7FFF_FFFF
+  let code = read_u32(frame.payload, 4)
+  let debug = frame.payload.get_view(start=8, end=frame.payload.length()).unwrap().to_owned()
+  [GoAway(last, code, debug)]
+}
+
+fn Connection::handle_ping(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.stream_id != 0 || frame.payload.length() != 8 { raise H2Error::InvalidFrame }
+  if (frame.flags & flag_ack) == 0 {
+    self.pending.push({ kind: Ping, flags: flag_ack, stream_id: 0, payload: frame.payload })
+  }
+  []
+}
+
+pub fn Connection::handle_frame(self : Connection, frame : Frame) -> Array[Event] raise H2Error {
+  if frame.stream_id < 0 || frame.stream_id > 0x7FFF_FFFF { raise H2Error::InvalidFrame }
+  if self.continuation_stream is Some(_) && frame.kind != Continuation {
+    raise H2Error::Protocol
+  }
+  match frame.kind {
+    Data => Connection::handle_data(self, frame)
+    Headers => Connection::handle_headers(self, frame)
+    Settings => {
+      if frame.stream_id != 0 { raise H2Error::InvalidStream }
+      Connection::handle_settings(self, frame)
+    }
+    Ping => Connection::handle_ping(self, frame)
+    GoAway => {
+      if frame.stream_id != 0 { raise H2Error::InvalidStream }
+      Connection::handle_goaway(self, frame)
+    }
+    WindowUpdate => Connection::handle_window_update(self, frame)
+    RstStream => Connection::handle_rst(self, frame)
+    Continuation => Connection::handle_continuation(self, frame)
+    Priority | PushPromise => []
+  }
+}
+
+pub fn Connection::send_data(
+  self : Connection,
+  stream_id : Int,
+  data : Bytes,
+  end_stream : Bool,
+) -> Array[Frame] raise H2Error {
+  let stream = Connection::require_stream(self, stream_id)
+  if stream.state != Open && stream.state != HalfClosedRemote { raise H2Error::Closed }
+  let needed = data.length().to_int64()
+  if needed > self.send_window || needed > stream.send_window { raise H2Error::FlowControl }
+  self.send_window -= needed
+  stream.send_window -= needed
+  let frames : Array[Frame] = []
+  let mut pos = 0
+  if data.length() == 0 {
+    frames.push({ kind: Data, flags: if end_stream { flag_end_stream } else { 0 }, stream_id, payload: b"" })
+  } else {
+    while pos < data.length() {
+      let remaining = data.length() - pos
+      let size = remaining.min(self.peer_max_frame_size)
+      let last = pos + size == data.length()
+      let flags = if last && end_stream { flag_end_stream } else { 0 }
+      frames.push({
+        kind: Data,
+        flags,
+        stream_id,
+        payload: data.get_view(start=pos, end=pos + size).unwrap().to_owned(),
+      })
+      pos += size
+    }
+  }
+  if end_stream {
+    stream.state = if stream.state == HalfClosedRemote { Closed } else { HalfClosedLocal }
+  }
+  frames
+}
+
+pub extend FrameType with Eq::{equal, not_equal}
+pub extend FrameType with @debug.Debug::{to_repr}
+pub extend StreamState with Eq::{equal, not_equal}
+pub extend StreamState with @debug.Debug::{to_repr}
+pub extend Frame with Eq::{equal, not_equal}
+pub extend Frame with @debug.Debug::{to_repr}
+pub extend Stream with Eq::{equal, not_equal}
+pub extend Stream with @debug.Debug::{to_repr}
+pub extend Event with Eq::{equal, not_equal}
+pub extend Event with @debug.Debug::{to_repr}
+pub extend H2Error with Eq::{equal, not_equal}
+pub extend H2Error with @debug.Debug::{to_repr}
+pub extend H2Error with Show::{to_string, output}
