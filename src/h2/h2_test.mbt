@@ -15,6 +15,14 @@ test "HTTP/2 rejects truncated frames and reserved stream bits" {
   fail("truncated frame accepted")
 }
 
+test "HTTP/2 ignores unknown frame types" {
+  let (frame, consumed) = @h2.parse_frame(b"\x00\x00\x00\x42\x00\x00\x00\x00\x00")
+  assert_eq(consumed, 9)
+  assert_eq(frame.kind, @h2.FrameType::Unknown(66))
+  let connection = @h2.Connection::new(true)
+  assert_eq(connection.handle_frame(frame).length(), 0)
+}
+
 test "HTTP/2 rejects the reserved stream-id bit" {
   let _ = @h2.parse_frame(b"\x00\x00\x00\x04\x00\x80\x00\x00\x00") catch { _ => return () }
   fail("reserved stream-id bit accepted")

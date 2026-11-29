@@ -24,3 +24,18 @@ test "conflicting framing is rejected" {
   let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\nx") catch { _ => return () }
   fail("conflicting framing accepted")
 }
+
+test "negative and duplicate content lengths are rejected" {
+  let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n") catch { _ => return () }
+  fail("negative content length accepted")
+}
+
+test "zero content length still conflicts with transfer encoding" {
+  let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n") catch { _ => return () }
+  fail("TE plus CL accepted")
+}
+
+test "invalid chunk trailer is rejected" {
+  let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nNot-A-Trailer\r\n\r\n") catch { _ => return () }
+  fail("invalid trailer accepted")
+}

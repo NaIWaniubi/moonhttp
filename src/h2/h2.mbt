@@ -9,6 +9,7 @@ pub(all) enum FrameType {
   GoAway
   WindowUpdate
   Continuation
+  Unknown(Int)
 } derive(Eq, Debug)
 
 pub(all) enum StreamState {
@@ -112,7 +113,7 @@ fn write_u32(out : Array[Byte], value : Int) -> Unit {
   out.push((value & 0xFF).to_byte())
 }
 
-fn frame_type(value : Int) -> FrameType raise H2Error {
+fn frame_type(value : Int) -> FrameType {
   match value {
     0 => Data
     1 => Headers
@@ -124,7 +125,7 @@ fn frame_type(value : Int) -> FrameType raise H2Error {
     7 => GoAway
     8 => WindowUpdate
     9 => Continuation
-    _ => raise H2Error::InvalidFrame
+    _ => Unknown(value)
   }
 }
 
@@ -140,13 +141,14 @@ fn frame_type_code(kind : FrameType) -> Int {
     GoAway => 7
     WindowUpdate => 8
     Continuation => 9
+    Unknown(value) => value
   }
 }
 
 pub fn parse_frame(data : Bytes) -> (Frame, Int) raise H2Error {
   if data.length() < 9 { raise H2Error::Truncated }
   let length = read_u24(data, 0)
-  if length > 16_384 { raise H2Error::InvalidFrame }
+  if length > 0xFF_FFFF { raise H2Error::InvalidFrame }
   let consumed = 9 + length
   if data.length() < consumed { raise H2Error::Truncated }
   let stream_field = read_u32(data, 5)
@@ -433,7 +435,7 @@ pub fn Connection::handle_frame(self : Connection, frame : Frame) -> Array[Event
     WindowUpdate => Connection::handle_window_update(self, frame)
     RstStream => Connection::handle_rst(self, frame)
     Continuation => Connection::handle_continuation(self, frame)
-    Priority | PushPromise => []
+    Priority | PushPromise | Unknown(_) => []
   }
 }
 

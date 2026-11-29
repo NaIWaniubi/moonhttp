@@ -69,7 +69,9 @@ fn parse_headers(data : Bytes, start : Int) -> (Array[Header], Int) raise HttpEr
   let mut pos = start
   while true {
     let end = find_crlf(data, pos)
+    if end - pos > 8192 { raise HttpError::InvalidHeader }
     if end == pos { return (headers, pos + 2) }
+    if headers.length() >= 100 { raise HttpError::InvalidHeader }
     let line = line_text(data, pos, end)
     match line.split_once(":") {
       Some((name_view, value_view)) => {
@@ -92,10 +94,19 @@ fn get_header(headers : Array[Header], name : String) -> String? {
 }
 
 fn content_length(headers : Array[Header]) -> Int raise HttpError {
-  match get_header(headers, "content-length") {
-    Some(value) => @string.parse_int(value) catch { _ => raise HttpError::InvalidLength }
-    None => 0
+  let mut found : Int? = None
+  for header in headers {
+    if header.name.to_lower() == "content-length" {
+      let value = @string.parse_int(header.value) catch { _ => raise HttpError::InvalidLength }
+      if value < 0 { raise HttpError::InvalidLength }
+      match found {
+        Some(previous) if previous != value => raise HttpError::ConflictingFraming
+        Some(_) => ()
+        None => found = Some(value)
+      }
+    }
   }
+  match found { Some(value) => value; None => 0 }
 }
 
 fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
@@ -103,6 +114,7 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
   let output : Array[Byte] = []
   while true {
     let line_end = find_crlf(data, pos)
+    if line_end - pos > 8192 { raise HttpError::InvalidChunk }
     let line = line_text(data, pos, line_end)
     let size_text = match line.split_once(";") { Some((value, _)) => value.to_owned(); None => line }
     let size = @string.parse_int(size_text, base=16) catch { _ => raise HttpError::InvalidChunk }
@@ -112,6 +124,14 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
       while true {
         let trailer_end = find_crlf(data, pos)
         if trailer_end == pos { return (Bytes::from_array(output[:]), pos + 2) }
+        if trailer_end - pos > 8192 { raise HttpError::InvalidChunk }
+        let trailer = line_text(data, pos, trailer_end)
+        match trailer.split_once(":") {
+          Some((name, _)) => {
+            if !header_name_valid(name.to_owned()) { raise HttpError::InvalidChunk }
+          }
+          None => raise HttpError::InvalidChunk
+        }
         pos = trailer_end + 2
       }
     }
@@ -127,7 +147,9 @@ fn decode_chunked(data : Bytes, start : Int) -> (Bytes, Int) raise HttpError {
 fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, Int) raise HttpError {
   let transfer = get_header(headers, "transfer-encoding")
   let length = content_length(headers)
-  if transfer is Some(_) && length > 0 { raise HttpError::ConflictingFraming }
+  if transfer is Some(_) && get_header(headers, "content-length") is Some(_) {
+    raise HttpError::ConflictingFraming
+  }
   match transfer {
     Some(value) if value.to_lower().contains("chunked") => decode_chunked(data, start)
     Some(_) => raise HttpError::InvalidHeader
@@ -140,9 +162,13 @@ fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, In
 
 pub fn parse_request(data : Bytes) -> (Request, Int) raise HttpError {
   let line_end = find_crlf(data, 0)
+  if line_end > 8192 { raise HttpError::InvalidLine }
   let line = line_text(data, 0, line_end)
   let parts = line.split(" ").to_array()
-  if parts.length() != 3 { raise HttpError::InvalidLine }
+  if parts.length() != 3 || !header_name_valid(parts[0].to_owned()) || parts[1] == "" {
+    raise HttpError::InvalidLine
+  }
+  if parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0" { raise HttpError::InvalidLine }
   let (headers, body_start) = parse_headers(data, line_end + 2)
   let (body, consumed) = body_length(data, headers, body_start)
   ({ verb: parts[0].to_owned(), target: parts[1].to_owned(), version: parts[2].to_owned(), headers, body }, consumed)
@@ -150,10 +176,13 @@ pub fn parse_request(data : Bytes) -> (Request, Int) raise HttpError {
 
 pub fn parse_response(data : Bytes) -> (Response, Int) raise HttpError {
   let line_end = find_crlf(data, 0)
+  if line_end > 8192 { raise HttpError::InvalidLine }
   let line = line_text(data, 0, line_end)
   let parts = line.split(" ").to_array()
   if parts.length() < 2 { raise HttpError::InvalidLine }
+  if parts[0] != "HTTP/1.1" && parts[0] != "HTTP/1.0" { raise HttpError::InvalidLine }
   let status = @string.parse_int(parts[1]) catch { _ => raise HttpError::InvalidLine }
+  if status < 100 || status > 599 { raise HttpError::InvalidLine }
   let reason = if parts.length() >= 3 { parts[2:].join(" ") } else { "" }
   let (headers, body_start) = parse_headers(data, line_end + 2)
   let (body, consumed) = body_length(data, headers, body_start)

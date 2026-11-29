@@ -44,6 +44,7 @@ fn frame_type_name(kind : @h2.FrameType) -> String {
     @h2.FrameType::GoAway => "GOAWAY"
     @h2.FrameType::WindowUpdate => "WINDOW_UPDATE"
     @h2.FrameType::Continuation => "CONTINUATION"
+    @h2.FrameType::Unknown(value) => "UNKNOWN_" + value.to_string()
   }
 }
 

@@ -33,6 +33,18 @@ test "HPACK decodes RFC Huffman strings" {
   assert_eq(headers[3].value, "www.example.com")
 }
 
+test "HPACK oversized entries clear the dynamic table" {
+  let encoder = @hpack.Encoder::new(64)
+  let decoder = @hpack.Decoder::new(64)
+  let small : Array[@h1.Header] = [{ name: "x-small", value: "a" }]
+  let large : Array[@h1.Header] = [{ name: "x-large", value: "abcdefghijklmnopqrstuvwxyz" }]
+  let _ = @hpack.encode(encoder, small)
+  let encoded_large = @hpack.encode(encoder, large)
+  let _ = @hpack.decode(decoder, encoded_large)
+  assert_eq(encoder.dynamic.length(), 0)
+  assert_eq(decoder.dynamic.length(), 0)
+}
+
 test "HPACK rejects truncated blocks" {
   let decoder = @hpack.Decoder::new(4096)
   let _ = @hpack.decode(decoder, b"\x41\x05ab") catch { _ => return () }

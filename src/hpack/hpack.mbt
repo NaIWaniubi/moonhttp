@@ -259,6 +259,9 @@ pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {
           encoder.dynamic = next
           encoder.dynamic_size += size
           trim_table(encoder)
+        } else {
+          encoder.dynamic = []
+          encoder.dynamic_size = 0
         }
       }
     }
@@ -318,6 +321,9 @@ pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackE
         decoder.dynamic = next
         decoder.dynamic_size += size
         trim_decoder(decoder)
+      } else {
+        decoder.dynamic = []
+        decoder.dynamic_size = 0
       }
     } else if (first & 0x20) != 0 {
       if saw_header { raise HpackError::InvalidRepresentation }
