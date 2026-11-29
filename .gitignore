@@ -4,3 +4,4 @@ _build/
 *.wasm
 .DS_Store
 submission/evidence/mutation.bin
+submission/evidence/clean-clone.path
