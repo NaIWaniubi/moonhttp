@@ -22,7 +22,7 @@ MoonBit 生态缺少可嵌入、可审计、可编 WASM 的 HTTP 协议实现。
 
 ## 验证
 
-- 21/21 MoonBit 测试通过。
+- 22/22 MoonBit 测试通过。
 - python-hpack 双向对拍覆盖 Huffman、raw、Never-Indexed、表大小更新。
 - hyperframe 生成 SETTINGS/DATA/PING/WINDOW_UPDATE，MoonHTTP 解析一致。
 - 200 组随机字节分别进入 H1/H2/HPACK，无 panic。
