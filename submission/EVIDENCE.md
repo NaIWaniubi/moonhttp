@@ -5,7 +5,7 @@ Date: 2026-11-29. Toolchain: MoonBit 0.1.20261023 (3778465), Windows 10.0.22631 
 | Gate | Command | Result |
 |---|---|---|
 | Check | `moon check --deny-warn` | passed |
-| Tests | `moon test -j 1` | 21/21 passed |
+| Tests | `moon test -j 1` | 22/22 passed |
 | Native | `moon build --target native --release cmd/main` | passed |
 | WASM | `bash web/build.sh` | passed, 58,204 bytes |
 | WASM smoke | `node test/web_node_check.mjs` | H1 GET / and H2 SETTINGS passed |
@@ -24,3 +24,8 @@ Raw logs are under `submission/evidence/`: `check.log`, `test.log`, `native.log`
 - `moon update` in the clean clone failed because `https://mooncakes.io/git/index/` returned a TLS handshake error. The failure was reproduced through the configured proxy and direct connection after switching the Clash node. The clean-clone gate therefore ran `moon check` directly, which used the existing local registry cache (`Using cached moonbitlang/x@0.5.6`).
 - The installed curl 8.21.0 build does not advertise HTTP/2 support, and `h2spec` is not installed. No h2spec or curl-HTTP/2 pass is claimed. External evidence uses python-hpack 4.1.0, hyperframe 6.1.0, Python `http.client`, RFC vectors, and mutation tests.
 - TLS, TCP socket serving, server push, and automatic WINDOW_UPDATE policy are outside v1, as documented in `README.md` and `INTERFACES.md`.
+
+## 独立审查整改
+
+- HPACK 整数改用 Int64 累加并限制到 Int 范围，字符串长度使用剩余字节数比较，避免溢出后切片 panic。
+- 回归：`40 7f 80 80 80 80 08` 返回 HpackError，总测试 22/22。
