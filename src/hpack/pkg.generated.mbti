@@ -17,7 +17,7 @@ pub(all) suberror HpackError {
   InvalidInteger
   InvalidString
   TableOverflow
-  HuffmanUnsupported
+  InvalidRepresentation
 } derive(Eq, @debug.Debug)
 pub fn HpackError::equal(Self, Self) -> Bool
 pub fn HpackError::not_equal(Self, Self) -> Bool
@@ -30,7 +30,7 @@ pub impl Show for HpackError
 pub(all) struct Decoder {
   mut dynamic : Array[@h1.Header]
   mut dynamic_size : Int32
-  max_table_size : Int32
+  mut max_table_size : Int32
   mut next_index : Int32
 }
 pub fn Decoder::new(Int32) -> Self

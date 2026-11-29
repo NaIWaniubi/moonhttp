@@ -41,11 +41,28 @@ def hpack_python_to_moonbit() -> None:
         ("x-custom", "hello"),
         ("accept", "text/html"),
     ]
+    for use_huffman in (False, True):
+        encoder = hpack.Encoder()
+        block = encoder.encode(headers, huffman=use_huffman)
+        decoded = json.loads(run("hpack-decode", block.hex()).stdout)
+        actual = [(item["name"], item["value"]) for item in decoded]
+        assert actual == headers, (use_huffman, actual, headers)
+
+    sensitive = [
+        (":method", "GET"),
+        hpack.NeverIndexedHeaderTuple("authorization", "secret"),
+    ]
     encoder = hpack.Encoder()
-    block = encoder.encode(headers, huffman=False)
+    block = encoder.encode(sensitive, huffman=True)
     decoded = json.loads(run("hpack-decode", block.hex()).stdout)
     actual = [(item["name"], item["value"]) for item in decoded]
-    assert actual == headers, (actual, headers)
+    assert actual == [(":method", "GET"), ("authorization", "secret")], actual
+
+    encoder = hpack.Encoder()
+    encoder.header_table.maxsize = 0
+    block = encoder.encode([("x-empty", "")], huffman=False)
+    decoded = json.loads(run("hpack-decode", block.hex()).stdout)
+    assert [(item["name"], item["value"]) for item in decoded] == [("x-empty", "")]
 
 
 def hpack_moonbit_to_python() -> None:

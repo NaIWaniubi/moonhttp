@@ -8,7 +8,7 @@ pub(all) struct Encoder {
 pub(all) struct Decoder {
   mut dynamic : Array[@h1.Header]
   mut dynamic_size : Int
-  max_table_size : Int
+  mut max_table_size : Int
   mut next_index : Int
 }
 
@@ -17,7 +17,7 @@ pub(all) suberror HpackError {
   InvalidInteger
   InvalidString
   TableOverflow
-  HuffmanUnsupported
+  InvalidRepresentation
 } derive(Eq, Debug)
 
 pub impl Show for HpackError with fn output(self : HpackError, logger : &Logger) -> Unit {
@@ -26,7 +26,7 @@ pub impl Show for HpackError with fn output(self : HpackError, logger : &Logger)
     InvalidInteger => logger.write_string("invalid HPACK integer")
     InvalidString => logger.write_string("invalid HPACK string")
     TableOverflow => logger.write_string("HPACK dynamic table overflow")
-    HuffmanUnsupported => logger.write_string("HPACK Huffman strings are not supported in v1")
+    InvalidRepresentation => logger.write_string("invalid HPACK representation")
   }
 }
 
@@ -169,13 +169,47 @@ fn write_string(out : Array[Byte], value : String) -> Unit {
   for byte in bytes.iter() { out.push(byte) }
 }
 
+fn decode_huffman(data : Bytes, start : Int, length : Int) -> String raise HpackError {
+  let output : Array[Byte] = []
+  let mut code = 0
+  let mut bits = 0
+  let end = start + length
+  let mut pos = start
+  while pos < end {
+    let byte = data[pos].to_int()
+    for i in 0..<8 {
+      code = (code << 1) | ((byte >> (7 - i)) & 1)
+      bits += 1
+      if bits > 30 { raise HpackError::InvalidString }
+      let mut matched = false
+      for symbol in 0..<257 {
+        if huffman_lengths[symbol] == bits && huffman_codes[symbol] == code {
+          if symbol == 256 { raise HpackError::InvalidString }
+          output.push(symbol.to_byte())
+          code = 0
+          bits = 0
+          matched = true
+          break
+        }
+      }
+      if !matched && bits == 30 { raise HpackError::InvalidString }
+    }
+    pos += 1
+  }
+  if bits > 7 || code != (1 << bits) - 1 { raise HpackError::InvalidString }
+  @utf8.decode(Bytes::from_array(output[:])) catch { _ => raise HpackError::InvalidString }
+}
+
 fn read_string(data : Bytes, pos : Int) -> (String, Int) raise HpackError {
   if pos >= data.length() { raise HpackError::Truncated }
-  if (data[pos].to_int() & 0x80) != 0 { raise HpackError::HuffmanUnsupported }
+  let huffman = (data[pos].to_int() & 0x80) != 0
   let (length, start) = read_integer(data, pos, 7)
   if start + length > data.length() { raise HpackError::Truncated }
-  let view = data.get_view(start=start, end=start + length).unwrap()
-  let value = @utf8.decode(view) catch { _ => raise HpackError::InvalidString }
+  let value = if huffman {
+    decode_huffman(data, start, length)
+  } else {
+    @utf8.decode(data.get_view(start=start, end=start + length).unwrap()) catch { _ => raise HpackError::InvalidString }
+  }
   (value, start + length)
 }
 
@@ -243,29 +277,40 @@ fn decoder_entry(decoder : Decoder, index : Int) -> @h1.Header raise HpackError 
   decoder.dynamic[dynamic_index]
 }
 
+fn read_literal(
+  decoder : Decoder,
+  data : Bytes,
+  pos : Int,
+  prefix_bits : Int,
+) -> (@h1.Header, Int) raise HpackError {
+  let (index, next) = read_integer(data, pos, prefix_bits)
+  if index == 0 {
+    let (name, after_name) = read_string(data, next)
+    let (value, after_value) = read_string(data, after_name)
+    ({ name, value }, after_value)
+  } else {
+    let name = decoder_entry(decoder, index).name
+    let (value, after_value) = read_string(data, next)
+    ({ name, value }, after_value)
+  }
+}
+
 pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackError {
   let headers : Array[@h1.Header] = []
   let mut pos = 0
+  let mut saw_header = false
   while pos < data.length() {
     let first = data[pos].to_int()
     if (first & 0x80) != 0 {
       let (index, next) = read_integer(data, pos, 7)
       headers.push(decoder_entry(decoder, index))
       pos = next
+      saw_header = true
     } else if (first & 0x40) != 0 {
-      let (index, next) = read_integer(data, pos, 6)
-      let (name, value, after_value) = if index == 0 {
-        let (literal_name, after_name) = read_string(data, next)
-        let (literal_value, after_value) = read_string(data, after_name)
-        (literal_name, literal_value, after_value)
-      } else {
-        let name = decoder_entry(decoder, index).name
-        let (literal_value, after_value) = read_string(data, next)
-        (name, literal_value, after_value)
-      }
-      pos = after_value
-      let header : @h1.Header = { name, value }
+      let (header, next) = read_literal(decoder, data, pos, 6)
+      pos = next
       headers.push(header)
+      saw_header = true
       let size = entry_size(header)
       if size <= decoder.max_table_size {
         let next : Array[@h1.Header] = [header]
@@ -274,8 +319,18 @@ pub fn decode(decoder : Decoder, data : Bytes) -> Array[@h1.Header] raise HpackE
         decoder.dynamic_size += size
         trim_decoder(decoder)
       }
+    } else if (first & 0x20) != 0 {
+      if saw_header { raise HpackError::InvalidRepresentation }
+      let (size, next) = read_integer(data, pos, 5)
+      if size > decoder.max_table_size { raise HpackError::InvalidRepresentation }
+      decoder.max_table_size = size
+      trim_decoder(decoder)
+      pos = next
     } else {
-      raise HpackError::HuffmanUnsupported
+      let (header, next) = read_literal(decoder, data, pos, 4)
+      headers.push(header)
+      pos = next
+      saw_header = true
     }
   }
   headers

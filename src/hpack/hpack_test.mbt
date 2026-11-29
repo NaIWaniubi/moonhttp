@@ -22,6 +22,17 @@ test "HPACK encoder and decoder roundtrip custom headers" {
   assert_eq(decoded[1].value, "hello")
 }
 
+test "HPACK decodes RFC Huffman strings" {
+  let decoder = @hpack.Decoder::new(4096)
+  let block = Bytes::from_array(([
+    0x82, 0x86, 0x84, 0x41, 0x8C, 0xF1, 0xE3, 0xC2, 0xE5, 0xF2, 0x3A, 0x6B, 0xA0, 0xAB, 0x90, 0xF4, 0xFF,
+  ] : Array[Byte]))
+  let headers = @hpack.decode(decoder, block)
+  assert_eq(headers.length(), 4)
+  assert_eq(headers[3].name, ":authority")
+  assert_eq(headers[3].value, "www.example.com")
+}
+
 test "HPACK rejects truncated blocks" {
   let decoder = @hpack.Decoder::new(4096)
   let _ = @hpack.decode(decoder, b"\x41\x05ab") catch { _ => return () }
