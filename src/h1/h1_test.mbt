@@ -71,6 +71,18 @@ test "mixed-case parameterized chunked is accepted once as the final coding" {
   assert_eq(request.body.to_array(), b"x".to_array())
 }
 
+test "quoted commas in transfer coding parameters are preserved" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip; p=\"a,b\", chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let (request, _) = @h1.parse_request(data)
+  assert_eq(request.body.to_array(), b"x".to_array())
+}
+
+test "unterminated quoted transfer coding parameter is rejected" {
+  let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: gzip; p=\"a,b, chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+  let _ = @h1.parse_request(data) catch { _ => return () }
+  fail("unterminated transfer coding quote accepted")
+}
+
 test "parameterized non-chunked final transfer coding is rejected" {
   let data = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked; foo=bar, gzip; level=1\r\n\r\n1\r\nx\r\n0\r\n\r\n"
   let _ = @h1.parse_request(data) catch { _ => return () }

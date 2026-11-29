@@ -143,9 +143,39 @@ fn get_combined_header(headers : Array[Header], name : String) -> String? {
 }
 
 fn parse_transfer_codings(value : String) -> Array[String] raise HttpError {
+  let parts : Array[String] = []
+  let mut current = StringBuilder::StringBuilder()
+  let mut in_quote = false
+  let mut escaped = false
+  for char in value.to_array() {
+    if escaped {
+      current.write_char(char)
+      escaped = false
+      continue
+    }
+    if in_quote && char == '\\' {
+      current.write_char(char)
+      escaped = true
+      continue
+    }
+    if char == '"' {
+      in_quote = !in_quote
+      current.write_char(char)
+      continue
+    }
+    if char == ',' && !in_quote {
+      parts.push(current.to_string())
+      current = StringBuilder::StringBuilder()
+      continue
+    }
+    current.write_char(char)
+  }
+  if in_quote || escaped { raise HttpError::InvalidHeader }
+  parts.push(current.to_string())
+
   let codings : Array[String] = []
   let mut chunked_count = 0
-  for part in value.split(",").to_array() {
+  for part in parts {
     let trimmed = part.trim().to_owned()
     let coding = match trimmed.split_once(";") {
       Some((token, _)) => token.trim().to_owned()

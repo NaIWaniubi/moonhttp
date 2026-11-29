@@ -128,3 +128,4 @@ python3 -I scripts/crosscheck.py
 
 - Transfer-Encoding 要求 `chunked` 恰好出现一次且位于最后；覆盖单字段、多字段、大小写与参数化重复。
 - 主线程复验：MoonBit 45/45、native/WASM 109,139 字节、Node 15/15、外部对拍 5/5。
+- 终审 medium 补修：TE 参数按 quoted-string 状态拆分逗号，合法 `gzip; p="a,b", chunked` 不再被误拒；未闭合引号返回 InvalidHeader。MoonBit 47/47、WASM 109,612 字节、Node 15/15、外部对拍 5/5。
