@@ -30,6 +30,21 @@ test "negative and duplicate content lengths are rejected" {
   fail("negative content length accepted")
 }
 
+test "content length accepts digits only" {
+  let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nContent-Length: +1\r\n\r\nx") catch { _ => return () }
+  fail("signed content length accepted")
+}
+
+test "chunk size accepts hexadecimal digits only" {
+  let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n+1\r\nx\r\n0\r\n\r\n") catch { _ => return () }
+  fail("signed chunk size accepted")
+}
+
+test "chunk extensions allow whitespace before the semicolon" {
+  let (request, _) = @h1.parse_request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1 ;foo=bar\r\nx\r\n0\r\n\r\n")
+  assert_eq(request.body.to_array(), b"x".to_array())
+}
+
 test "zero content length still conflicts with transfer encoding" {
   let _ = @h1.parse_request(b"POST / HTTP/1.1\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n") catch { _ => return () }
   fail("TE plus CL accepted")

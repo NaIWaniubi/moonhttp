@@ -1,8 +1,8 @@
-// Generated using `moon info`, DON'T EDIT IT
-package "MoonBitNine/moonhttp/src/hpack"
+// Generated file, DON'T EDIT IT
+package "NaIWaniubi/moonhttp/src/hpack"
 
 import {
-  "MoonBitNine/moonhttp/src/h1",
+  "NaIWaniubi/moonhttp/src/h1",
   "moonbitlang/core/debug",
 }
 
@@ -16,13 +16,14 @@ pub fn encode(Encoder, Array[@h1.Header]) -> Bytes
 pub fn encode_diagnostic(Encoder, Array[@h1.Header]) -> HpackDiagnostic
 
 // Errors
+#derive(Eq, @debug.Debug)
 pub(all) suberror HpackError {
   Truncated
   InvalidInteger
   InvalidString
   TableOverflow
   InvalidRepresentation
-} derive(Eq, @debug.Debug)
+}
 pub fn HpackError::equal(Self, Self) -> Bool
 pub fn HpackError::not_equal(Self, Self) -> Bool
 pub fn HpackError::output(Self, &Logger) -> Unit
@@ -47,6 +48,7 @@ pub(all) struct Encoder {
 }
 pub fn Encoder::new(Int32) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) struct HpackDiagnostic {
   operation : String
   headers : Array[@h1.Header]
@@ -57,11 +59,12 @@ pub(all) struct HpackDiagnostic {
   dynamic_after : Array[HpackTableEntry]
   events : Array[HpackEvent]
   issue : HpackIssue?
-} derive(Eq, @debug.Debug)
+}
 pub fn HpackDiagnostic::equal(Self, Self) -> Bool
 pub fn HpackDiagnostic::not_equal(Self, Self) -> Bool
 pub fn HpackDiagnostic::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct HpackEvent {
   mut index : Int32
   mut kind : String
@@ -74,26 +77,28 @@ pub(all) struct HpackEvent {
   mut indexed_name : Bool
   mut incremental : Bool
   mut table_action : String
-} derive(Eq, @debug.Debug)
+}
 pub fn HpackEvent::equal(Self, Self) -> Bool
 pub fn HpackEvent::not_equal(Self, Self) -> Bool
 pub fn HpackEvent::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct HpackIssue {
   code : String
   message : String
   offset : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn HpackIssue::equal(Self, Self) -> Bool
 pub fn HpackIssue::not_equal(Self, Self) -> Bool
 pub fn HpackIssue::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct HpackTableEntry {
   index : Int32
   name : String
   value : String
   size : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn HpackTableEntry::equal(Self, Self) -> Bool
 pub fn HpackTableEntry::not_equal(Self, Self) -> Bool
 pub fn HpackTableEntry::to_repr(Self) -> @debug.Repr

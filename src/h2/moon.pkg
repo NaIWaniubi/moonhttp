@@ -1,6 +1,6 @@
 import {
-  "MoonBitNine/moonhttp/src/h1" @h1,
-  "MoonBitNine/moonhttp/src/hpack" @hpack,
+  "NaIWaniubi/moonhttp/src/h1" @h1,
+  "NaIWaniubi/moonhttp/src/hpack" @hpack,
   "moonbitlang/core/hashmap",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",

@@ -482,7 +482,8 @@ fn Connection::handle_headers(self : Connection, frame : Frame) -> Array[Event] 
       recv_window: 65_535L,
     })
   }
-  let _ = Connection::require_stream(self, frame.stream_id)
+  let stream = Connection::require_stream(self, frame.stream_id)
+  if stream.state == Closed { raise H2Error::InvalidStream }
   let fragment = header_fragment(frame)
   if (frame.flags & flag_end_headers) != 0 {
     return Connection::finish_headers(self, frame.stream_id, frame.flags, fragment)
@@ -528,22 +529,31 @@ fn Connection::handle_data(self : Connection, frame : Frame) -> Array[Event] rai
 
 fn Connection::apply_settings(self : Connection, settings : Array[(Int, UInt32)]) -> Unit raise H2Error {
   let mut new_initial = self.initial_window_size
+  let mut new_peer_frame_size = self.peer_max_frame_size
+  let simulated : @hashmap.HashMap[Int, Int64] = @hashmap.HashMap([])
+  for (id, stream) in self.streams {
+    simulated.set(id, stream.send_window)
+  }
   for (id, value) in settings {
     if id == 1 {
       if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
-      self.peer_max_frame_size = value.reinterpret_as_int()
+      new_peer_frame_size = value.reinterpret_as_int()
     } else if id == 2 {
       if value > 1U { raise H2Error::InvalidSettings }
     } else if id == 4 {
       if value > 0x7FFF_FFFFU { raise H2Error::InvalidSettings }
       let next = value.to_int64()
       let delta = next - new_initial
-      for (_, stream) in self.streams {
-        let adjusted = stream.send_window + delta
+      let updates : Array[(Int, Int64)] = []
+      for (stream_id, current) in simulated.iter() {
+        let adjusted = current + delta
         if adjusted > 2_147_483_647L || adjusted < -2_147_483_648L {
           raise H2Error::FlowControl
         }
-        stream.send_window = adjusted
+        updates.push((stream_id, adjusted))
+      }
+      for (stream_id, adjusted) in updates {
+        simulated.set(stream_id, adjusted)
       }
       new_initial = next
     } else if id == 5 {
@@ -552,7 +562,11 @@ fn Connection::apply_settings(self : Connection, settings : Array[(Int, UInt32)]
       () // SETTINGS_MAX_HEADER_LIST_SIZE accepts any UInt32.
     }
   }
+  self.peer_max_frame_size = new_peer_frame_size
   self.initial_window_size = new_initial
+  for (stream_id, stream) in self.streams {
+    stream.send_window = simulated.get(stream_id).unwrap_or(stream.send_window)
+  }
 }
 
 fn Connection::handle_settings(self : Connection, frame : Frame) -> Array[Event] raise H2Error {

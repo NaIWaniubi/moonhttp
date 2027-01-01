@@ -1,7 +1,7 @@
 import {
-  "MoonBitNine/moonhttp/src/h1" @h1,
-  "MoonBitNine/moonhttp/src/h2" @h2,
-  "MoonBitNine/moonhttp/src/hpack" @hpack,
+  "NaIWaniubi/moonhttp/src/h1" @h1,
+  "NaIWaniubi/moonhttp/src/h2" @h2,
+  "NaIWaniubi/moonhttp/src/hpack" @hpack,
   "moonbitlang/core/bench" @bench,
   "moonbitlang/core/env",
   "moonbitlang/core/json",

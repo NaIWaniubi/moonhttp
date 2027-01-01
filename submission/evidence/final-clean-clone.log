@@ -1,15 +1,17 @@
-Cloning into 'E:/myzcode/.zcode/workspace/draft-08a6eb77-4836-419f-8ccc-0091e02883d5/moonbit-nine/_build/final-clean/moonhttp'...
-done.
+project=moonhttp
+commit=05c890f3039039bec73ab1c906d5618f01a4b382
+date_utc=2026-11-30T00:01:44Z
+method=git clone --no-hardlinks; no _build or .mooncakes copied
 
-$ moon update
+== update ==
 Registry index updated successfully
 Symbols updated successfully
 
-$ moon check
+== check ==
 Using cached moonbitlang/x@0.5.6
 Finished. moon: ran 18 tasks, now up to date
 
-$ moon test
+== test ==
 fs_native.c
 backtrace.c
 c_buffer.c
@@ -36,56 +38,92 @@ utf.c
 watch_inotify.c
 watch_kqueue.c
 watch_windows.c
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h1\h1.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h1\h1.blackbox_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h1\h1.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h1\h1.internal_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\hpack\hpack.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\hpack\hpack.internal_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\hpack\hpack.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\hpack\hpack.blackbox_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h2\h2.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h2\h2.internal_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\web\web.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\web\web.internal_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h2\h2.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\h2\h2.blackbox_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\cmd\main\main.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\cmd\main\main.internal_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\web\web.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\src\web\web.blackbox_test.exp
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\cmd\main\main.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\debug\test\cmd\main\main.blackbox_test.exp
-Total tests: 22, passed: 22, failed: 0.
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h1\h1.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h1\h1.blackbox_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h1\h1.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h1\h1.internal_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\hpack\hpack.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\hpack\hpack.internal_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h2\h2.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h2\h2.internal_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\hpack\hpack.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\hpack\hpack.blackbox_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\web\web.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\web\web.internal_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\cmd\main\main.internal_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\cmd\main\main.internal_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h2\h2.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\h2\h2.blackbox_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\web\web.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\src\web\web.blackbox_test.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\cmd\main\main.blackbox_test.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\debug\test\cmd\main\main.blackbox_test.exp
+Total tests: 47, passed: 47, failed: 0.
 
-$ native build
-io_unix.c
-c_buffer.c
+== native ==
 kqueue.c
 epoll.c
+io_unix.c
+c_buffer.c
 openssl.c
 runtime.c
-dir.c
 fd_util.c
-event_bus.c
-io_windows.c
+dir.c
 iocp.c
+event_bus.c
 env.c
-socket.c
 fs_native.c
+io_windows.c
+process.c
+fs.c
+watch_inotify.c
+schannel.c
+backtrace.c
 watch_kqueue.c
+socket.c
+stdio.c
 signal.c
 utf.c
-watch_inotify.c
-fs.c
-stdio.c
-backtrace.c
-schannel.c
 sync_io.c
-process.c
 thread_pool.c
 watch_windows.c
 main.c
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\release\build\cmd\main\main.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\release\build\cmd\main\main.exp
+  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\release\build\cmd\main\main.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\release\build\cmd\main\main.exp
 Finished. moon: ran 37 tasks, now up to date
 Artifacts:
-  MoonBitNine/moonhttp/cmd/main  native  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\native\release\build\cmd\main\main.exe
+  NaIWaniubi/moonhttp/cmd/main  native  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\native\release\build\cmd\main\main.exe
 
-$ wasm build
+== wasm ==
 Finished. moon: ran 5 tasks, now up to date
 Artifacts:
-  MoonBitNine/moonhttp/src/web  wasm  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean\moonhttp\_build\wasm\release\build\src\web\web.wasm
-staged web/main.wasm (58204 bytes)
+  NaIWaniubi/moonhttp/src/web  wasm  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\_build\final-clean-20261130-075727\moonhttp\_build\wasm\release\build\src\web\web.wasm
+staged web/main.wasm (109612 bytes)
 
-$ node smoke
+== cli help ==
+moonhttp h1-parse|h2-frames|hpack-encode|hpack-decode|bench
+
+== node ==
 moonhttp wasm smoke: H1 GET /, H2 SETTINGS
+✔ test\web_node_check.mjs (151.8482ms)
+✔ 旧 H1/H2 WASM 入口保持兼容 (5.7993ms)
+✔ H1 X-Ray 解析 chunked、trailer 与 consumed (2.8036ms)
+✔ H1 X-Ray 自动识别响应与 content-length (0.9384ms)
+✔ H2 X-Ray 逐帧 trace 多帧状态与流控窗口 (2.8272ms)
+✔ HPACK X-Ray 解析动态表前后快照与表示事件 (2.9069ms)
+✔ HPACK X-Ray 编码路径返回 Huffman 与动态表诊断 (1.2928ms)
+✔ 畸形输入返回统一错误模型与 offset (1.6011ms)
+✔ 旧协议入口保持兼容，新 X-Ray 信封使用 v2 协议 (5.5978ms)
+✔ H1 chunked 视图展示分块、尾部与 body preview (0.4624ms)
+✔ H2 多帧视图保留逐帧 trace、流状态与窗口 (0.1792ms)
+✔ HPACK 动态表视图展示前后快照与 indexed/literal 事件 (0.8121ms)
+✔ HPACK 编码路径不插入空 hex 参数 (0.2747ms)
+✔ 畸形输入错误模型保留 code、message 与 offset (0.1722ms)
+✔ 中文实验室具备真实预设、可访问焦点与 reduced-motion (5.1332ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 270.6681
+
+== external ==
+PASS hpack-python-to-moonbit
+PASS hpack-moonbit-to-python
+PASS h2-frames
+PASS h1-response
+PASS mutation-smoke
+moonhttp crosscheck: 5/5 groups passed
+
+overall=passed

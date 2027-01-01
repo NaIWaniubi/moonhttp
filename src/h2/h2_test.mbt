@@ -213,6 +213,35 @@ test "HTTP/2 rejects flow-control window overflow" {
   fail("window overflow accepted")
 }
 
+test "HTTP/2 SETTINGS updates are atomic on validation failure" {
+  let connection = @h2.Connection::new(true)
+  let _ = connection.open_stream(([] : Array[@h1.Header]))
+  let frame = @h2.encode_frame({ kind: @h2.FrameType::Settings, flags: 0, stream_id: 0, payload: @h2.encode_settings([(4, 0U), (2, 2U)]) })
+  let _ = connection.handle_frame((@h2.parse_frame(frame).0)) catch { error =>
+    {
+      assert_eq(error, @h2.H2Error::InvalidSettings)
+      assert_eq(connection.snapshot().initial_window_size, 65_535L)
+      assert_eq(connection.snapshot().streams[0].send_window, 65_535L)
+      return ()
+    }
+  }
+  fail("invalid SETTINGS accepted")
+}
+
+test "HTTP/2 rejects HEADERS on a fully closed stream" {
+  let connection = @h2.Connection::new(true)
+  let stream_id = connection.open_stream(([] : Array[@h1.Header]))
+  let _ = connection.send_data(stream_id, b"", true)
+  let _ = connection.handle_frame(data_frame(stream_id, b"", true))
+  let _ = connection.handle_frame(headers_frame(stream_id, true)) catch { error =>
+    {
+      assert_eq(error, @h2.H2Error::InvalidStream)
+      return ()
+    }
+  }
+  fail("HEADERS accepted on closed stream")
+}
+
 test "HTTP/2 trace captures multi-frame state transitions and windows" {
   let encoder = @hpack.Encoder::new(4096)
   let block = @hpack.encode(encoder, [

@@ -2,6 +2,7 @@ _build/
 .mooncakes/
 *.exe
 *.wasm
+!web/main.wasm
 .DS_Store
 submission/evidence/mutation.bin
 submission/evidence/clean-clone.path

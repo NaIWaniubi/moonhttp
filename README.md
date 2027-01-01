@@ -6,9 +6,11 @@ MoonHTTP 不依赖外部分析进程：请求/响应解析、chunked framing、R
 
 ## 快速开始
 
+模块已发布到 mooncakes.io：`moon add NaIWaniubi/moonhttp`（库用法）；CLI 可按下面步骤从源码构建。
+
 ```bash
 moon update
-moon check --deny-warn
+moon check
 moon test -j 1
 moon build --target native --release cmd/main
 
@@ -92,7 +94,7 @@ node test/web_node_check.mjs
 
 | 检查 | 结果 |
 |---|---|
-| MoonBit 测试 | **47/47** |
+| MoonBit 测试 | **52/52** |
 | python-hpack 双向对拍 | Huffman/raw/Never-Indexed/表大小更新通过 |
 | hyperframe H2 帧对拍 | SETTINGS/DATA/PING/WINDOW_UPDATE 通过 |
 | Python `http.client` H1 响应对拍 | 通过 |

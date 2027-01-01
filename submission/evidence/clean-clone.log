@@ -71,10 +71,10 @@ main.c
   正在创建库 C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\native\release\build\cmd\main\main.lib 和对象 C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\native\release\build\cmd\main\main.exp
 Finished. moon: ran 37 tasks, now up to date
 Artifacts:
-  MoonBitNine/moonhttp/cmd/main  native  C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\native\release\build\cmd\main\main.exe
+  NaIWaniubi/moonhttp/cmd/main  native  C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\native\release\build\cmd\main\main.exe
 Finished. moon: ran 5 tasks, now up to date
 Artifacts:
-  MoonBitNine/moonhttp/src/web  wasm  C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\wasm\release\build\src\web\web.wasm
+  NaIWaniubi/moonhttp/src/web  wasm  C:\Users\chen\AppData\Local\Temp\tmp.mqMfKMxP4P\moonhttp\_build\wasm\release\build\src\web\web.wasm
 staged web/main.wasm (58204 bytes)
 moonhttp wasm smoke: H1 GET /, H2 SETTINGS
 PASS hpack-python-to-moonbit

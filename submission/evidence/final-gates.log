@@ -1,14 +1,65 @@
+project=moonhttp
+commit=05c890f3039039bec73ab1c906d5618f01a4b382
+date_utc=2026-11-30T00:01:23Z
+moon=moon 0.1.20261023 (3778465 2026-10-23)
 
-===== moonhttp =====
+Feature flags enabled: rr_moon_mod,rr_moon_pkg
+git=git version 2.55.0.windows.3
+node=v24.22.1
+python=Python 3.12.9
+
+== check ==
 Finished. moon: no work to do
-Total tests: 22, passed: 22, failed: 0.
-main.c
-  正在创建库 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\native\release\build\cmd\main\main.lib 和对象 E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\native\release\build\cmd\main\main.exp
-Finished. moon: ran 5 tasks, now up to date
+
+== test ==
+Total tests: 47, passed: 47, failed: 0.
+
+== native ==
+Finished. moon: no work to do
 Artifacts:
-  MoonBitNine/moonhttp/cmd/main  native  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\native\release\build\cmd\main\main.exe
-Finished. moon: ran 4 tasks, now up to date
+  NaIWaniubi/moonhttp/cmd/main  native  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\native\release\build\cmd\main\main.exe
+
+== wasm ==
+Finished. moon: no work to do
 Artifacts:
-  MoonBitNine/moonhttp/src/web  wasm  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\wasm\release\build\src\web\web.wasm
-staged web/main.wasm (58204 bytes)
+  NaIWaniubi/moonhttp/src/web  wasm  E:\myzcode\.zcode\workspace\draft-08a6eb77-4836-419f-8ccc-0091e02883d5\moonbit-nine\moonhttp\_build\wasm\release\build\src\web\web.wasm
+staged web/main.wasm (109612 bytes)
+
+== cli help ==
 moonhttp h1-parse|h2-frames|hpack-encode|hpack-decode|bench
+
+== node ==
+moonhttp wasm smoke: H1 GET /, H2 SETTINGS
+✔ test\web_node_check.mjs (171.0063ms)
+✔ 旧 H1/H2 WASM 入口保持兼容 (8.87ms)
+✔ H1 X-Ray 解析 chunked、trailer 与 consumed (3.3033ms)
+✔ H1 X-Ray 自动识别响应与 content-length (1.8385ms)
+✔ H2 X-Ray 逐帧 trace 多帧状态与流控窗口 (5.9884ms)
+✔ HPACK X-Ray 解析动态表前后快照与表示事件 (2.3846ms)
+✔ HPACK X-Ray 编码路径返回 Huffman 与动态表诊断 (1.8324ms)
+✔ 畸形输入返回统一错误模型与 offset (2.2485ms)
+✔ 旧协议入口保持兼容，新 X-Ray 信封使用 v2 协议 (6.7525ms)
+✔ H1 chunked 视图展示分块、尾部与 body preview (0.4251ms)
+✔ H2 多帧视图保留逐帧 trace、流状态与窗口 (0.1676ms)
+✔ HPACK 动态表视图展示前后快照与 indexed/literal 事件 (0.778ms)
+✔ HPACK 编码路径不插入空 hex 参数 (0.2102ms)
+✔ 畸形输入错误模型保留 code、message 与 offset (0.1849ms)
+✔ 中文实验室具备真实预设、可访问焦点与 reduced-motion (4.8696ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 303.1222
+
+== external ==
+PASS hpack-python-to-moonbit
+PASS hpack-moonbit-to-python
+PASS h2-frames
+PASS h1-response
+PASS mutation-smoke
+moonhttp crosscheck: 5/5 groups passed
+
+overall=passed

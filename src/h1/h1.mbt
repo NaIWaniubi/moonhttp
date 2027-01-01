@@ -100,6 +100,26 @@ fn header_name_valid(name : String) -> Bool {
   true
 }
 
+fn decimal_digits(value : String) -> Bool {
+  let chars = value.to_array()
+  if chars.length() == 0 { return false }
+  for c in chars {
+    if c < '0' || c > '9' { return false }
+  }
+  true
+}
+
+fn hex_digits(value : String) -> Bool {
+  let chars = value.to_array()
+  if chars.length() == 0 { return false }
+  for c in chars {
+    if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+      return false
+    }
+  }
+  true
+}
+
 fn parse_headers(data : Bytes, start : Int) -> (Array[Header], Int) raise HttpError {
   let headers : Array[Header] = []
   let mut pos = start
@@ -301,6 +321,7 @@ fn content_length(headers : Array[Header]) -> Int raise HttpError {
   let mut found : Int? = None
   for header in headers {
     if header.name.to_lower() == "content-length" {
+      if !decimal_digits(header.value) { raise HttpError::InvalidLength }
       let value = @string.parse_int(header.value) catch { _ => raise HttpError::InvalidLength }
       if value < 0 { raise HttpError::InvalidLength }
       match found {
@@ -325,7 +346,8 @@ fn decode_chunked_diagnostic(
     let line_end = find_crlf(data, pos)
     if line_end - pos > 8192 { raise HttpError::InvalidChunk }
     let line = line_text(data, pos, line_end)
-    let size_text = match line.split_once(";") { Some((value, _)) => value.to_owned(); None => line }
+    let size_text = match line.split_once(";") { Some((value, _)) => value.trim().to_owned(); None => line }
+    if !hex_digits(size_text) { raise HttpError::InvalidChunk }
     let size = @string.parse_int(size_text, base=16) catch { _ => raise HttpError::InvalidChunk }
     if size < 0 { raise HttpError::InvalidChunk }
     pos = line_end + 2
@@ -346,7 +368,7 @@ fn decode_chunked_diagnostic(
         pos = trailer_end + 2
       }
     }
-    if pos + size + 2 > data.length() { raise HttpError::Truncated }
+    if pos > data.length() - 2 || size > data.length() - pos - 2 { raise HttpError::Truncated }
     let chunk = data.get_view(start=pos, end=pos + size).unwrap().to_owned()
     let (chunk_preview, chunk_preview_hex) = preview(chunk)
     chunks.push({ size, preview: chunk_preview, preview_hex: chunk_preview_hex })
@@ -375,7 +397,7 @@ fn body_length(data : Bytes, headers : Array[Header], start : Int) -> (Bytes, In
       decode_chunked(data, start)
     }
     None => {
-      if start + length > data.length() { raise HttpError::Truncated }
+      if length > data.length() - start { raise HttpError::Truncated }
       (data.get_view(start=start, end=start + length).unwrap().to_owned(), start + length)
     }
   }
