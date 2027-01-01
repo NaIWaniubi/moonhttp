@@ -242,3 +242,20 @@ TLS 边界：核心只处理明文 octet stream 与完整帧/消息，不实现 
 - error：`domain`、`code`、`message`、`offset`。
 
 WASM 不直接拥有 TCP/TLS；`web/app.mjs` 只把核心 JSON 转成视图模型，不实现 HTTP/HPACK 语义。
+
+
+## v0.3.0 新增接口
+
+H1（`@h1`）：
+- `parse_request_pipeline(Bytes) -> Array[Request]` / `parse_response_pipeline(Bytes) -> Array[Response]`
+- `encode_request_chunked(Request, Int) -> Bytes` / `encode_response_chunked(Response, Int) -> Bytes`
+- `keep_alive(String, Array[Header]) -> Bool`
+
+H2（`@h2`）：
+- `StreamState::ReservedLocal`、`StreamState::ReservedRemote`；`Event::PushPromise(Int, Int, Array[@h1.Header])`
+- `Connection::send_settings(Array[(Int, UInt32)]) -> Array[Frame]`
+- `Connection::goaway(Int, Int, Bytes) -> Array[Frame]`
+- `Connection::push_promise(Int, Array[@h1.Header]) -> Array[Frame]`
+- `Connection::send_data_stream(Int, Bytes, Bool) -> (Array[Frame], Int)`
+- `Connection::enable_auto_window_update() -> Unit`
+- `Connection` 新增字段：`local_goaway`、`auto_window_update`、`pending_settings_acks`、`continuation_promised`

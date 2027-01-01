@@ -8,7 +8,11 @@ import {
 // Values
 pub fn encode_request(Request) -> Bytes
 
+pub fn encode_request_chunked(Request, Int32) -> Bytes
+
 pub fn encode_response(Response) -> Bytes
+
+pub fn encode_response_chunked(Response, Int32) -> Bytes
 
 pub fn inspect(Bytes) -> H1Diagnostic
 
@@ -16,9 +20,15 @@ pub fn inspect_request(Bytes) -> H1Diagnostic
 
 pub fn inspect_response(Bytes) -> H1Diagnostic
 
+pub fn keep_alive(String, Array[Header]) -> Bool
+
 pub fn parse_request(Bytes) -> (Request, Int32) raise HttpError
 
+pub fn parse_request_pipeline(Bytes) -> Array[Request] raise HttpError
+
 pub fn parse_response(Bytes) -> (Response, Int32) raise HttpError
+
+pub fn parse_response_pipeline(Bytes) -> Array[Response] raise HttpError
 
 // Errors
 #derive(Eq, @debug.Debug)

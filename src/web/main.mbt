@@ -65,6 +65,8 @@ fn stream_state_name(state : @h2.StreamState) -> String {
     @h2.StreamState::Open => "open"
     @h2.StreamState::HalfClosedLocal => "half-closed-local"
     @h2.StreamState::HalfClosedRemote => "half-closed-remote"
+    @h2.StreamState::ReservedLocal => "reserved-local"
+    @h2.StreamState::ReservedRemote => "reserved-remote"
     @h2.StreamState::Closed => "closed"
   }
 }
@@ -210,6 +212,13 @@ fn h2_event_json(event : @h2.Event) -> Json {
       fields["stream_id"] = @json.to_json(stream_id)
       fields["increment"] = @json.to_json(increment)
       fields["detail"] = Json::string("stream " + stream_id.to_string() + " +" + increment.to_string())
+    }
+    @h2.Event::PushPromise(stream_id, promised_id, headers) => {
+      fields["kind"] = Json::string("push_promise")
+      fields["stream_id"] = @json.to_json(stream_id)
+      fields["promised_stream_id"] = @json.to_json(promised_id)
+      fields["headers"] = headers_json(headers)
+      fields["detail"] = Json::string("stream " + stream_id.to_string() + " promises " + promised_id.to_string())
     }
   }
   Json::object(fields)

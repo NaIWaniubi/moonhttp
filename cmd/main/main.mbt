@@ -86,6 +86,119 @@ fn command_h1(args : Array[String]) -> Unit {
   }
 }
 
+fn command_h1_pipeline(args : Array[String]) -> Unit {
+  if args.length() < 3 { fail("usage: moonhttp h1-pipeline FILE [--response]"); return }
+  let data = @fs.read_file_to_bytes(args[2]) catch { _ => { fail("cannot read input file"); return } }
+  let messages : Array[Json] = []
+  if args.contains("--response") {
+    let responses = @h1.parse_response_pipeline(data) catch { error => { fail(error.to_string()); return } }
+    for response in responses {
+      let fields : Map[String, Json] = Map([])
+      fields["version"] = Json::string(response.version)
+      fields["status"] = @json.to_json(response.status)
+      fields["reason"] = Json::string(response.reason)
+      fields["headers"] = headers_json(response.headers)
+      fields["body_hex"] = Json::string(hex(response.body))
+      fields["body_length"] = @json.to_json(response.body.length())
+      fields["keep_alive"] = Json::boolean(@h1.keep_alive(response.version, response.headers))
+      messages.push(Json::object(fields))
+    }
+  } else {
+    let requests = @h1.parse_request_pipeline(data) catch { error => { fail(error.to_string()); return } }
+    for request in requests {
+      let fields : Map[String, Json] = Map([])
+      fields["method"] = Json::string(request.verb)
+      fields["target"] = Json::string(request.target)
+      fields["version"] = Json::string(request.version)
+      fields["headers"] = headers_json(request.headers)
+      fields["body_hex"] = Json::string(hex(request.body))
+      fields["body_length"] = @json.to_json(request.body.length())
+      fields["keep_alive"] = Json::boolean(@h1.keep_alive(request.version, request.headers))
+      messages.push(Json::object(fields))
+    }
+  }
+  let fields : Map[String, Json] = Map([])
+  fields["messages"] = Json::array(messages)
+  fields["count"] = @json.to_json(messages.length())
+  println(Json::object(fields).stringify(indent=2))
+}
+
+fn command_h2_push(args : Array[String]) -> Unit {
+  let path = if args.length() >= 3 { args[2] } else { "/asset.js" }
+  let server = @h2.Connection::new(false)
+  let encoder = @hpack.Encoder::new(4096)
+  let request_block = @hpack.encode(encoder, [
+    { name: ":method", value: "GET" },
+    { name: ":scheme", value: "https" },
+    { name: ":authority", value: "example.com" },
+    { name: ":path", value: "/" },
+  ])
+  let request_frame : @h2.Frame = {
+    kind: @h2.FrameType::Headers,
+    flags: 0x05,
+    stream_id: 1,
+    payload: request_block,
+  }
+  let request_events = server.handle_frame(request_frame) catch { error => { fail(error.to_string()); return } }
+  let promised_headers : Array[@h1.Header] = [
+    { name: ":method", value: "GET" },
+    { name: ":scheme", value: "https" },
+    { name: ":authority", value: "example.com" },
+    { name: ":path", value: path },
+  ]
+  let push_frames = server.push_promise(1, promised_headers) catch { error => { fail(error.to_string()); return } }
+  let client = @h2.Connection::new(true)
+  let _ = client.open_stream(([] : Array[@h1.Header])) catch { error => { fail(error.to_string()); return } }
+  let client_events : Array[Json] = []
+  let frame_descriptions : Array[Json] = []
+  for frame in push_frames {
+    let bytes = @h2.encode_frame(frame)
+    let fields : Map[String, Json] = Map([])
+    fields["type"] = Json::string(frame_type_name(frame.kind))
+    fields["flags"] = @json.to_json(frame.flags)
+    fields["stream_id"] = @json.to_json(frame.stream_id)
+    fields["hex"] = Json::string(hex(bytes))
+    frame_descriptions.push(Json::object(fields))
+    let (decoded, _) = @h2.parse_frame(bytes) catch { error => { fail(error.to_string()); return } }
+    let events = client.handle_frame(decoded) catch { error => { fail(error.to_string()); return } }
+    for event in events {
+      match event {
+        @h2.Event::PushPromise(stream_id, promised_id, headers) => {
+          let ef : Map[String, Json] = Map([])
+          ef["kind"] = Json::string("push_promise")
+          ef["stream_id"] = @json.to_json(stream_id)
+          ef["promised_stream_id"] = @json.to_json(promised_id)
+          ef["headers"] = headers_json(headers)
+          client_events.push(Json::object(ef))
+        }
+        _ => ()
+      }
+    }
+  }
+  let snapshot = client.snapshot()
+  let streams_json : Array[Json] = []
+  for stream in snapshot.streams {
+    let sf : Map[String, Json] = Map([])
+    sf["id"] = @json.to_json(stream.id)
+    sf["state"] = Json::string(match stream.state {
+      @h2.StreamState::ReservedRemote => "reserved-remote"
+      @h2.StreamState::ReservedLocal => "reserved-local"
+      @h2.StreamState::Open => "open"
+      @h2.StreamState::HalfClosedLocal => "half-closed-local"
+      @h2.StreamState::HalfClosedRemote => "half-closed-remote"
+      @h2.StreamState::Closed => "closed"
+      @h2.StreamState::Idle => "idle"
+    })
+    streams_json.push(Json::object(sf))
+  }
+  let out : Map[String, Json] = Map([])
+  out["server_request_events"] = @json.to_json(request_events.length())
+  out["frames"] = Json::array(frame_descriptions)
+  out["client_events"] = Json::array(client_events)
+  out["client_streams"] = Json::array(streams_json)
+  println(Json::object(out).stringify(indent=2))
+}
+
 fn frame_type_name(kind : @h2.FrameType) -> String {
   match kind {
     @h2.FrameType::Data => "DATA"
@@ -200,15 +313,17 @@ fn command_bench(args : Array[String]) -> Unit {
 fn main {
   let args = @env.args()
   if args.length() < 2 {
-    fail("usage: moonhttp h1-parse FILE [--response] | h2-frames FILE | hpack-encode NAME=VALUE... | hpack-decode HEX | bench [--streams N] [--bytes N]")
+    fail("usage: moonhttp h1-parse FILE [--response] | h1-pipeline FILE [--response] | h2-frames FILE | h2-push [PATH] | hpack-encode NAME=VALUE... | hpack-decode HEX | bench [--streams N] [--bytes N]")
     return
   }
   match args[1] {
     "h1-parse" => command_h1(args)
+    "h1-pipeline" => command_h1_pipeline(args)
     "h2-frames" => command_h2(args)
+    "h2-push" => command_h2_push(args)
     "hpack-encode" | "hpack-decode" => command_hpack(args)
     "bench" => command_bench(args)
-    "--help" | "-h" => println("moonhttp h1-parse|h2-frames|hpack-encode|hpack-decode|bench")
+    "--help" | "-h" => println("moonhttp h1-parse|h1-pipeline|h2-frames|h2-push|hpack-encode|hpack-decode|bench")
     _ => fail("unknown command: " + args[1])
   }
 }

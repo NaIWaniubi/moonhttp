@@ -6,3 +6,5 @@ _build/
 .DS_Store
 submission/evidence/mutation.bin
 submission/evidence/clean-clone.path
+
+__pycache__/

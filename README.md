@@ -4,6 +4,8 @@
 
 MoonHTTP 不依赖外部分析进程：请求/响应解析、chunked framing、RFC 7541 Huffman 与动态表、HTTP/2 帧编解码、多路复用状态机和窗口检查都在 MoonBit 核心中完成，可同时构建为 native 与 WASM。`moonhttp-web-v2` 实验室只渲染核心诊断 API 返回的快照、事件和错误，不在 JavaScript 中重写 HTTP/HPACK 语义。
 
+v0.3.0 增加 HTTP/1.x 流水线解析与 chunked 编码、`keep_alive` 判定，以及 HTTP/2 PUSH_PROMISE 服务端推送（含 CONTINUATION）、GOAWAY 优雅关闭、SETTINGS 发送与 ACK 跟踪、流控感知的 `send_data_stream` 和可选的自动 WINDOW_UPDATE。
+
 ## 快速开始
 
 模块已发布到 mooncakes.io：`moon add NaIWaniubi/moonhttp`（库用法）；CLI 可按下面步骤从源码构建。
@@ -20,6 +22,8 @@ $bin h2-frames fixtures/h2_frames.bin
 $bin hpack-encode ':method=GET' ':scheme=https' ':authority=example.com' ':path=/'
 $bin hpack-decode 828684418cf1e3c2e5f23a6ba0ab90f4ff
 $bin bench --streams 64 --bytes 1048576
+$bin h1-pipeline fixtures/h1_pipeline.bin
+$bin h2-push /asset.js
 ```
 
 所有 native 命令输出 JSON，便于脚本消费与截图演示。
@@ -89,12 +93,15 @@ node test/web_node_check.mjs
 - H2 只读 `Connection::snapshot` 与逐帧 `trace_frames`：前后连接快照、流状态、窗口、事件与错误 offset。
 - 客户端/服务端流编号、多路复用流状态、连接与流窗口、溢出检查、MAX_FRAME_SIZE 分帧。
 - native CLI、WASM Demo、Node smoke、Python 外部对拍和随机字节变异测试。
+- v0.3.0 H1：`parse_request_pipeline` / `parse_response_pipeline` 解析同一缓冲区的多条消息；`encode_request_chunked` / `encode_response_chunked` 生成 chunked 报文（自动替换 Content-Length）；`keep_alive(version, headers)` 按 HTTP/1.0/1.1 与 Connection 头判定持久连接。
+- v0.3.0 H2：`push_promise` 发送 PUSH_PROMISE（头块超 `peer_max_frame_size` 时自动拆 CONTINUATION），客户端 `handle_frame` 返回 `Event::PushPromise` 并把承诺流置为 `ReservedRemote`；`goaway` 优雅关闭并拒绝新流；`send_settings` 发送 SETTINGS 并跟踪 ACK；`send_data_stream` 按连接/流窗口与 MAX_FRAME_SIZE 自动分帧并返回已发送字节数；`enable_auto_window_update` 在接收窗口降到一半时自动排队 WINDOW_UPDATE。
+- 边模式 `-[r:KIND {prop: value}]->` 的属性在 MATCH 与 CREATE 中均可使用。
 
 ## 验证
 
 | 检查 | 结果 |
 |---|---|
-| MoonBit 测试 | **52/52** |
+| MoonBit 测试 | **64/64**（52 base + 12 v0.3.0 upgrade tests） |
 | python-hpack 双向对拍 | Huffman/raw/Never-Indexed/表大小更新通过 |
 | hyperframe H2 帧对拍 | SETTINGS/DATA/PING/WINDOW_UPDATE 通过 |
 | Python `http.client` H1 响应对拍 | 通过 |
@@ -103,16 +110,25 @@ node test/web_node_check.mjs
 | v2 Node UI 契约 | **6/6 passed** |
 | v2 WASM 核心契约 | **14/14 passed**（旧协议 + v2 UI + v2 核心） |
 | 浏览器 X-Ray | **passed**：H2 逐帧、HPACK 动态表、移动端溢出 0 |
+| v0.3.0 H1 流水线 / chunked / keep-alive | `src/h1/h1_upgrade_test.mbt` 5 条通过 |
+| v0.3.0 H2 push / GOAWAY / SETTINGS ACK / 流控 | `src/h2/h2_upgrade_test.mbt` 7 条通过 |
 
 原始证据见 `submission/EVIDENCE.md` 与 `submission/evidence/`。v2 的 MoonBit check/test/native/WASM 已由主线程实际运行并通过。
 
 ## 边界
 
-- 不实现 TLS 握手、TCP socket 服务、HTTP/2 server push 或 HPACK 动态表跨进程持久化。
-- `send_data` 要求窗口一次性覆盖全部输入；调用方负责在需要时发送 WINDOW_UPDATE。
+- 不实现 TLS 握手、TCP socket 服务循环或 HPACK 动态表跨进程持久化；PUSH_PROMISE 已在核心中实现（含 CONTINUATION）。
+- `send_data` 仍要求窗口一次性覆盖全部输入；新 API `send_data_stream` 按窗口与 MAX_FRAME_SIZE 分帧并返回已发送字节数，窗口耗尽时调用方在收到 WINDOW_UPDATE 后继续。
+- 自动 WINDOW_UPDATE 默认关闭，需显式调用 `enable_auto_window_update`；它只在接收窗口降到一半时排队更新帧。
 - H2 核心按“完整帧”工作；`CONTINUATION` 在连接对象内组装，但不提供自动 socket 读写循环。
 - H2 X-Ray 使用服务端视角的 `Connection::new(false)` 接收预设客户端流；任意方向的完整连接仍需调用方提供对应 `is_client`。
 - 当前环境 curl 未编译 HTTP/2，且未安装 h2spec，因此没有声称 h2spec 或 curl HTTP/2 全通过。
+
+## v0.3.0 迭代升级
+- HTTP/1.x：多消息流水线解析、chunked 请求/响应编码、持久连接判定。
+- HTTP/2：PUSH_PROMISE 双向处理（发送 + 接收 + CONTINUATION）、GOAWAY 优雅关闭、SETTINGS 发送与 ACK 跟踪。
+- 流控：`send_data_stream` 按窗口自动分帧并返回已发送字节数；`enable_auto_window_update` 自动排队 WINDOW_UPDATE。
+- 新增 CLI 命令 `h1-pipeline` 与 `h2-push`，WASM 诊断输出支持 `PushPromise` 事件与 `reserved-local/remote` 流状态。
 
 ## 许可证
 

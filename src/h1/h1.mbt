@@ -542,6 +542,119 @@ pub fn encode_response(response : Response) -> Bytes {
   Bytes::from_array(bytes[:])
 }
 
+
+/// Parse a pipelined sequence of HTTP/1.x requests sharing one buffer.
+pub fn parse_request_pipeline(data : Bytes) -> Array[Request] raise HttpError {
+  let requests : Array[Request] = []
+  let mut offset = 0
+  while offset < data.length() {
+    let remaining = data.get_view(start=offset, end=data.length()).unwrap().to_owned()
+    let (request, consumed) = parse_request(remaining)
+    if consumed <= 0 { raise HttpError::InvalidLine }
+    requests.push(request)
+    offset += consumed
+  }
+  requests
+}
+
+/// Parse a pipelined sequence of HTTP/1.x responses sharing one buffer.
+pub fn parse_response_pipeline(data : Bytes) -> Array[Response] raise HttpError {
+  let responses : Array[Response] = []
+  let mut offset = 0
+  while offset < data.length() {
+    let remaining = data.get_view(start=offset, end=data.length()).unwrap().to_owned()
+    let (response, consumed) = parse_response(remaining)
+    if consumed <= 0 { raise HttpError::InvalidLine }
+    responses.push(response)
+    offset += consumed
+  }
+  responses
+}
+
+fn hex_lower(value : Int) -> String {
+  let digits = "0123456789abcdef".to_array()
+  let builder = StringBuilder::StringBuilder()
+  let mut n = value
+  if n == 0 {
+    builder.write_char('0')
+    return builder.to_string()
+  }
+  let reversed : Array[Char] = []
+  while n > 0 {
+    reversed.push(digits[n % 16])
+    n = n / 16
+  }
+  for i in 0..<reversed.length() {
+    builder.write_char(reversed[reversed.length() - 1 - i])
+  }
+  builder.to_string()
+}
+
+fn encode_chunked_body(body : Bytes, chunk_size : Int) -> Array[Byte] {
+  let out : Array[Byte] = []
+  let size = if chunk_size <= 0 { 1 } else { chunk_size }
+  let mut pos = 0
+  while pos < body.length() {
+    let end = (pos + size).min(body.length())
+    let chunk = body.get_view(start=pos, end=end).unwrap().to_owned()
+    let header_bytes = @utf8.encode(hex_lower(end - pos) + "\r\n").to_array()
+    for byte in header_bytes { out.push(byte) }
+    for byte in chunk.iter() { out.push(byte) }
+    out.push(13)
+    out.push(10)
+    pos = end
+  }
+  let terminal = @utf8.encode("0\r\n\r\n").to_array()
+  for byte in terminal { out.push(byte) }
+  out
+}
+
+fn encode_message_head(start_line : String, headers : Array[Header], chunked : Bool) -> Array[Byte] {
+  let out = StringBuilder::StringBuilder()
+  out.write_string(start_line + "\r\n")
+  for header in headers {
+    let lower = header.name.to_lower()
+    if chunked && (lower == "content-length" || lower == "transfer-encoding") { continue }
+    out.write_string(header.name + ": " + header.value + "\r\n")
+  }
+  if chunked { out.write_string("Transfer-Encoding: chunked\r\n") }
+  out.write_string("\r\n")
+  @utf8.encode(out.to_string()).to_array()
+}
+
+/// Encode a request with a chunked body (drops any existing Content-Length /
+/// Transfer-Encoding header and writes `Transfer-Encoding: chunked`).
+pub fn encode_request_chunked(request : Request, chunk_size : Int) -> Bytes {
+  let out = encode_message_head(request.verb + " " + request.target + " " + request.version, request.headers, true)
+  let body = encode_chunked_body(request.body, chunk_size)
+  for byte in body { out.push(byte) }
+  Bytes::from_array(out[:])
+}
+
+/// Encode a response with a chunked body.
+pub fn encode_response_chunked(response : Response, chunk_size : Int) -> Bytes {
+  let out = encode_message_head(response.version + " " + response.status.to_string() + " " + response.reason, response.headers, true)
+  let body = encode_chunked_body(response.body, chunk_size)
+  for byte in body { out.push(byte) }
+  Bytes::from_array(out[:])
+}
+
+/// Persistent-connection decision for HTTP/1.x (Connection header + version).
+pub fn keep_alive(version : String, headers : Array[Header]) -> Bool {
+  let mut close = false
+  let mut explicit_keep = false
+  for header in headers {
+    if header.name.to_lower() == "connection" {
+      let value = header.value.to_lower()
+      if value.contains("close") { close = true }
+      if value.contains("keep-alive") { explicit_keep = true }
+    }
+  }
+  if close { return false }
+  if explicit_keep { return true }
+  version == "HTTP/1.1"
+}
+
 pub extend Header with Eq::{equal, not_equal}
 pub extend Header with @debug.Debug::{to_repr}
 pub extend BodyDiagnostic with Eq::{equal, not_equal}

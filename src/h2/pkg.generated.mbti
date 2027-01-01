@@ -61,12 +61,21 @@ pub(all) struct Connection {
   mut continuation_stream : Int32?
   mut continuation_flags : Int32
   mut continuation : Array[Byte]
+  mut continuation_promised : Int32?
   mut peer_goaway : Bool
+  mut local_goaway : Bool
+  mut auto_window_update : Bool
+  mut pending_settings_acks : Int32
 }
+pub fn Connection::enable_auto_window_update(Self) -> Unit
+pub fn Connection::goaway(Self, Int32, Int32, Bytes) -> Array[Frame] raise H2Error
 pub fn Connection::handle_frame(Self, Frame) -> Array[Event] raise H2Error
 pub fn Connection::new(Bool) -> Self
 pub fn Connection::open_stream(Self, Array[@h1.Header]) -> Int32 raise H2Error
+pub fn Connection::push_promise(Self, Int32, Array[@h1.Header]) -> Array[Frame] raise H2Error
 pub fn Connection::send_data(Self, Int32, Bytes, Bool) -> Array[Frame] raise H2Error
+pub fn Connection::send_data_stream(Self, Int32, Bytes, Bool) -> (Array[Frame], Int32) raise H2Error
+pub fn Connection::send_settings(Self, Array[(Int32, UInt32)]) -> Array[Frame] raise H2Error
 pub fn Connection::snapshot(Self) -> ConnectionSnapshot
 pub fn Connection::take_frames(Self) -> Array[Frame]
 pub fn Connection::trace_frames(Self, Bytes) -> H2Diagnostic
@@ -94,6 +103,7 @@ pub(all) enum Event {
   GoAway(Int32, Int32, Bytes)
   Settings(Array[(Int32, UInt32)])
   WindowUpdate(Int32, Int32)
+  PushPromise(Int32, Int32, Array[@h1.Header])
 }
 pub fn Event::equal(Self, Self) -> Bool
 pub fn Event::not_equal(Self, Self) -> Bool
@@ -206,6 +216,8 @@ pub(all) enum StreamState {
   Open
   HalfClosedLocal
   HalfClosedRemote
+  ReservedLocal
+  ReservedRemote
   Closed
 }
 pub fn StreamState::equal(Self, Self) -> Bool

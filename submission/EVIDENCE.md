@@ -1,5 +1,24 @@
 # MoonHTTP evidence
 
+## 0.3.0 迭代升级（2027-01-01）
+
+Toolchain: MoonBit 0.1.20261218 (6ec65ea 2026-12-18), Windows, wasm target（本地无可用 C 编译器；native 由 CI 双平台验证）。
+
+| Gate | Command | Result |
+|---|---|---|
+| Check | `moon check` | passed (26 upstream deprecation warnings, 0 errors) |
+| Tests (wasm target) | `moon test --target wasm -j 1` | **64/64 passed**（新增 `src/h1/h1_upgrade_test.mbt` 5 条 + `src/h2/h2_upgrade_test.mbt` 7 条） |
+| WASM build | `bash web/build.sh` | passed, 106,666 bytes，NOTICE 已内嵌，`scripts/check_notice.py` 通过 |
+| WASM smoke | `node test/web_node_check.mjs` | passed |
+| v2 WASM 核心契约 | `node test/web_v2_node_check.mjs` | passed |
+| v2 UI 契约 | `node test/web_v2_ui_check.mjs` | passed |
+
+升级内容：
+- H1：`parse_request_pipeline`/`parse_response_pipeline`、`encode_request_chunked`/`encode_response_chunked`、`keep_alive`。
+- H2：`StreamState::ReservedLocal/ReservedRemote`、`Event::PushPromise`、`Connection::push_promise`（含 CONTINUATION 拆分与接收）、`Connection::goaway`、`Connection::send_settings` + `pending_settings_acks`、`Connection::send_data_stream`、`Connection::enable_auto_window_update`。
+- CLI：`h1-pipeline FILE [--response]`、`h2-push [PATH]`。
+- Web 诊断：`PushPromise` 事件与 reserved 流状态序列化。
+
 Date: 2026-11-29. Toolchain: MoonBit 0.1.20261023 (3778465), Windows 10.0.22631 x64, Node 24.22.1.
 
 | Gate | Command | Result |

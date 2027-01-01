@@ -22,7 +22,7 @@ MoonBit 生态缺少可嵌入、可审计、可编 WASM 的 HTTP 协议实现。
 
 ## 验证
 
-- 52/52 MoonBit 测试通过。
+- 64/64 MoonBit 测试通过（新增 H1 流水线/chunked/keep-alive 与 H2 push/GOAWAY/SETTINGS/流控 12 条）。
 - python-hpack 双向对拍覆盖 Huffman、raw、Never-Indexed、表大小更新。
 - hyperframe 生成 SETTINGS/DATA/PING/WINDOW_UPDATE，MoonHTTP 解析一致。
 - 200 组随机字节分别进入 H1/H2/HPACK，无 panic。
@@ -33,6 +33,13 @@ MoonBit 生态缺少可嵌入、可审计、可编 WASM 的 HTTP 协议实现。
 
 `moonhttp h1-parse` 解析真实请求文件；`h2-frames` 可视化帧；`hpack-encode/decode` 展示压缩块；WASM 页面允许粘贴抓包十六进制并即时查看 JSON。
 
+## 0.3.0 迭代升级
+
+- HTTP/1.x：`parse_request_pipeline`/`parse_response_pipeline`、`encode_request_chunked`/`encode_response_chunked`、`keep_alive`。
+- HTTP/2：`push_promise`（含 CONTINUATION 拆分）、客户端 PUSH_PROMISE 处理与承诺流状态、`goaway` 优雅关闭、`send_settings` + ACK 跟踪。
+- 流控：`send_data_stream` 按连接/流窗口与 MAX_FRAME_SIZE 自动分帧并返回已发送字节数；`enable_auto_window_update` 自动排队 WINDOW_UPDATE。
+- CLI 增加 `h1-pipeline`、`h2-push`。
+
 ## 边界
 
-v1 不实现 TLS、TCP 服务循环、server push 或自动 WINDOW_UPDATE 策略。当前环境没有 h2spec，README 与证据明确记录，未以部分结果冒充完整互操作认证。
+不实现 TLS、TCP 服务循环、HPACK 动态表持久化；`send_data` 仍要求窗口一次性覆盖全部输入（流式请用 `send_data_stream`）；自动 WINDOW_UPDATE 需显式开启。当前环境没有 h2spec，README 与证据明确记录，未以部分结果冒充完整互操作认证。
