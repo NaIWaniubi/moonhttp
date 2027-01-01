@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
+
+"""MoonHTTP external cross-check against python-hpack, hyperframe and http.client."""
+from __future__ import annotations
+
 import sys as _sys
 try:
     _sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     _sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
-
-"""MoonHTTP external cross-check against python-hpack, hyperframe and http.client."""
-from __future__ import annotations
 
 import io
 import json
