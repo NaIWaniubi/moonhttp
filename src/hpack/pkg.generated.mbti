@@ -15,6 +15,8 @@ pub fn encode(Encoder, Array[@h1.Header]) -> Bytes
 
 pub fn encode_diagnostic(Encoder, Array[@h1.Header]) -> HpackDiagnostic
 
+pub fn encode_table_size_update(Int32) -> Bytes
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror HpackError {
@@ -43,10 +45,11 @@ pub fn Decoder::new(Int32) -> Self
 pub(all) struct Encoder {
   mut dynamic : Array[@h1.Header]
   mut dynamic_size : Int32
-  max_table_size : Int32
+  mut max_table_size : Int32
   mut next_index : Int32
 }
 pub fn Encoder::new(Int32) -> Self
+pub fn Encoder::set_table_size(Self, Int32) -> Bytes
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HpackDiagnostic {

@@ -1,7 +1,7 @@
 pub(all) struct Encoder {
   mut dynamic : Array[@h1.Header]
   mut dynamic_size : Int
-  max_table_size : Int
+  mut max_table_size : Int
   mut next_index : Int
 }
 
@@ -400,6 +400,22 @@ fn encode_with_events(
     }
   }
   Bytes::from_array(out[:])
+}
+
+/// Encode an HPACK dynamic table size update (RFC 7541 6.3, 001xxxxx).
+pub fn encode_table_size_update(size : Int) -> Bytes {
+  let out : Array[Byte] = []
+  write_integer(out, size.max(0), 5, (0x20).to_byte())
+  Bytes::from_array(out[:])
+}
+
+/// Update the encoder's table size cap, trim the dynamic table, and return the
+/// wire bytes for the required dynamic table size update.
+pub fn Encoder::set_table_size(self : Encoder, size : Int) -> Bytes {
+  let clamped = size.max(0)
+  self.max_table_size = clamped
+  trim_table(self)
+  encode_table_size_update(clamped)
 }
 
 pub fn encode(encoder : Encoder, headers : Array[@h1.Header]) -> Bytes {

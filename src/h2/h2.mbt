@@ -117,6 +117,7 @@ pub(all) struct Connection {
   mut local_goaway : Bool
   mut auto_window_update : Bool
   mut pending_settings_acks : Int
+  mut peer_max_concurrent_streams : Int?
 }
 
 pub(all) suberror H2Error {
@@ -128,6 +129,7 @@ pub(all) suberror H2Error {
   Compression
   InvalidSettings
   Closed
+  Refused
 } derive(Eq, Debug)
 
 pub impl Show for H2Error with fn output(self : H2Error, logger : &Logger) -> Unit {
@@ -140,6 +142,7 @@ pub impl Show for H2Error with fn output(self : H2Error, logger : &Logger) -> Un
     Compression => logger.write_string("HTTP/2 header compression error")
     InvalidSettings => logger.write_string("invalid HTTP/2 SETTINGS")
     Closed => logger.write_string("HTTP/2 stream is closed")
+    Refused => logger.write_string("HTTP/2 stream limit refused")
   }
 }
 
@@ -292,6 +295,7 @@ pub fn Connection::new(is_client : Bool) -> Connection {
     local_goaway: false,
     auto_window_update: false,
     pending_settings_acks: 0,
+    peer_max_concurrent_streams: None,
   }
 }
 
@@ -366,6 +370,7 @@ fn h2_issue_code(error : H2Error) -> String {
     Compression => "Compression"
     InvalidSettings => "InvalidSettings"
     Closed => "Closed"
+    Refused => "Refused"
   }
 }
 
@@ -432,8 +437,23 @@ pub fn Connection::take_frames(self : Connection) -> Array[Frame] {
   frames
 }
 
+fn Connection::active_local_streams(self : Connection) -> Int {
+  let mut count = 0
+  for (id, stream) in self.streams {
+    let local_initiated = if self.is_client { id % 2 == 1 } else { id % 2 == 0 }
+    if local_initiated && (stream.state == Open || stream.state == HalfClosedLocal || stream.state == HalfClosedRemote) {
+      count += 1
+    }
+  }
+  count
+}
+
 pub fn Connection::open_stream(self : Connection, _headers : Array[@h1.Header]) -> Int raise H2Error {
   if self.peer_goaway || self.local_goaway { raise H2Error::Closed }
+  match self.peer_max_concurrent_streams {
+    Some(limit) => if self.active_local_streams() >= limit { raise H2Error::Refused }
+    None => ()
+  }
   let id = self.next_stream_id
   if id > 0x7FFF_FFFF { raise H2Error::InvalidStream }
   self.next_stream_id += 2
@@ -605,16 +625,18 @@ fn Connection::handle_data(self : Connection, frame : Frame) -> Array[Event] rai
 fn Connection::apply_settings(self : Connection, settings : Array[(Int, UInt32)]) -> Unit raise H2Error {
   let mut new_initial = self.initial_window_size
   let mut new_peer_frame_size = self.peer_max_frame_size
+  let mut new_max_concurrent = self.peer_max_concurrent_streams
   let simulated : @hashmap.HashMap[Int, Int64] = @hashmap.HashMap([])
   for (id, stream) in self.streams {
     simulated.set(id, stream.send_window)
   }
   for (id, value) in settings {
     if id == 1 {
-      if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
-      new_peer_frame_size = value.reinterpret_as_int()
+      () // SETTINGS_HEADER_TABLE_SIZE accepts any UInt32.
     } else if id == 2 {
       if value > 1U { raise H2Error::InvalidSettings }
+    } else if id == 3 {
+      new_max_concurrent = Some(if value > 0x7FFF_FFFFU { 0x7FFF_FFFF } else { value.reinterpret_as_int() })
     } else if id == 4 {
       if value > 0x7FFF_FFFFU { raise H2Error::InvalidSettings }
       let next = value.to_int64()
@@ -632,13 +654,15 @@ fn Connection::apply_settings(self : Connection, settings : Array[(Int, UInt32)]
       }
       new_initial = next
     } else if id == 5 {
-      () // SETTINGS_MAX_CONCURRENT_STREAMS accepts any UInt32.
+      if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
+      new_peer_frame_size = value.reinterpret_as_int()
     } else if id == 6 {
       () // SETTINGS_MAX_HEADER_LIST_SIZE accepts any UInt32.
     }
   }
   self.peer_max_frame_size = new_peer_frame_size
   self.initial_window_size = new_initial
+  self.peer_max_concurrent_streams = new_max_concurrent
   for (stream_id, stream) in self.streams {
     stream.send_window = simulated.get(stream_id).unwrap_or(stream.send_window)
   }
@@ -774,12 +798,12 @@ pub fn Connection::send_data(
 /// Queue a SETTINGS frame and track the expected ACK.
 pub fn Connection::send_settings(self : Connection, settings : Array[(Int, UInt32)]) -> Array[Frame] raise H2Error {
   for (id, value) in settings {
-    if id == 1 {
-      if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
-    } else if id == 2 {
+    if id == 2 {
       if value > 1U { raise H2Error::InvalidSettings }
     } else if id == 4 {
       if value > 0x7FFF_FFFFU { raise H2Error::InvalidSettings }
+    } else if id == 5 {
+      if value < 16_384U || value > 16_777_215U { raise H2Error::InvalidSettings }
     }
   }
   self.pending_settings_acks += 1
@@ -909,6 +933,94 @@ pub fn Connection::send_data_stream(
 /// Automatically queue WINDOW_UPDATE frames when receive windows drop to half.
 pub fn Connection::enable_auto_window_update(self : Connection) -> Unit {
   self.auto_window_update = true
+}
+
+/// Encode and queue HEADERS for a stream, splitting into CONTINUATION frames
+/// when the header block exceeds peer_max_frame_size.
+pub fn Connection::send_headers(
+  self : Connection,
+  stream_id : Int,
+  headers : Array[@h1.Header],
+  end_stream : Bool,
+) -> Array[Frame] raise H2Error {
+  let stream = Connection::require_stream(self, stream_id)
+  if stream.state == ReservedLocal || stream.state == ReservedRemote {
+    stream.state = Open
+  }
+  if stream.state != Open && stream.state != HalfClosedRemote {
+    raise H2Error::Closed
+  }
+  let block = @hpack.encode(self.encoder, headers)
+  let max_frame = self.peer_max_frame_size
+  let frames : Array[Frame] = []
+  if block.length() <= max_frame {
+    frames.push({
+      kind: Headers,
+      flags: flag_end_headers | (if end_stream { flag_end_stream } else { 0 }),
+      stream_id,
+      payload: block,
+    })
+  } else {
+    frames.push({
+      kind: Headers,
+      flags: if end_stream { flag_end_stream } else { 0 },
+      stream_id,
+      payload: block.get_view(start=0, end=max_frame).unwrap().to_owned(),
+    })
+    let mut pos = max_frame
+    while pos < block.length() {
+      let size = (block.length() - pos).min(max_frame)
+      let last = pos + size == block.length()
+      frames.push({
+        kind: Continuation,
+        flags: if last { flag_end_headers } else { 0 },
+        stream_id,
+        payload: block.get_view(start=pos, end=pos + size).unwrap().to_owned(),
+      })
+      pos += size
+    }
+  }
+  if end_stream {
+    stream.state = if stream.state == HalfClosedRemote { Closed } else { HalfClosedLocal }
+  }
+  frames
+}
+
+/// Client convenience: open a stream, send HEADERS, and send `body` as DATA.
+/// Returns the new stream id and the frames to hand to the peer. If `body`
+/// exceeds the current flow-control window, `send_data_stream` semantics apply
+/// (the remaining bytes must be sent after WINDOW_UPDATE arrives).
+pub fn Connection::send_request(
+  self : Connection,
+  headers : Array[@h1.Header],
+  body : Bytes,
+) -> (Int, Array[Frame]) raise H2Error {
+  if !self.is_client { raise H2Error::Protocol }
+  let stream_id = self.open_stream(headers)
+  let frames : Array[Frame] = []
+  for frame in self.send_headers(stream_id, headers, body.length() == 0) { frames.push(frame) }
+  if body.length() > 0 {
+    let (data_frames, _sent) = self.send_data_stream(stream_id, body, true)
+    for frame in data_frames { frames.push(frame) }
+  }
+  (stream_id, frames)
+}
+
+/// Server convenience: send response HEADERS and DATA on an existing stream.
+pub fn Connection::send_response(
+  self : Connection,
+  stream_id : Int,
+  headers : Array[@h1.Header],
+  body : Bytes,
+) -> Array[Frame] raise H2Error {
+  if self.is_client { raise H2Error::Protocol }
+  let frames : Array[Frame] = []
+  for frame in self.send_headers(stream_id, headers, body.length() == 0) { frames.push(frame) }
+  if body.length() > 0 {
+    let (data_frames, _sent) = self.send_data_stream(stream_id, body, true)
+    for frame in data_frames { frames.push(frame) }
+  }
+  frames
 }
 
 pub extend FrameType with Eq::{equal, not_equal}

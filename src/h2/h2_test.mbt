@@ -153,11 +153,11 @@ test "HTTP/2 SETTINGS preserves unsigned 32-bit values" {
 
 test "HTTP/2 SETTINGS rejects out-of-range known values" {
   let invalid : Array[(Int, UInt32)] = [
-    (1, 16_383U),
-    (1, 16_777_216U),
-    (1, 0x8000_0000U),
     (2, 2U),
     (4, 0x8000_0000U),
+    (5, 16_383U),
+    (5, 16_777_216U),
+    (5, 0x8000_0000U),
   ]
   for (id, value) in invalid {
     assert_invalid_settings(settings_frame(id, value))

@@ -123,6 +123,76 @@ fn command_h1_pipeline(args : Array[String]) -> Unit {
   println(Json::object(fields).stringify(indent=2))
 }
 
+
+fn command_h2_exchange(args : Array[String]) -> Unit {
+  let path = if args.length() >= 3 { args[2] } else { "/hello" }
+  let payload_text = if args.length() >= 4 { args[3] } else { "hello moonbit" }
+  let client = @h2.Connection::new(true)
+  let request_headers : Array[@h1.Header] = [
+    { name: ":method", value: "GET" },
+    { name: ":scheme", value: "https" },
+    { name: ":authority", value: "example.com" },
+    { name: ":path", value: path },
+  ]
+  let empty_body : Bytes = b""
+  let (stream_id, request_frames) = client.send_request(request_headers, empty_body) catch { error => { fail(error.to_string()); return } }
+  let server = @h2.Connection::new(false)
+  let server_events : Array[String] = []
+  for frame in request_frames {
+    let events = server.handle_frame(frame) catch { error => { fail(error.to_string()); return } }
+    for event in events {
+      match event {
+        @h2.Event::Headers(id, headers) => server_events.push("headers:" + id.to_string() + ":" + headers.length().to_string())
+        @h2.Event::Data(id, data) => server_events.push("data:" + id.to_string() + ":" + data.length().to_string())
+        _ => ()
+      }
+    }
+  }
+  let response_headers : Array[@h1.Header] = [
+    { name: ":status", value: "200" },
+    { name: "content-type", value: "text/plain" },
+  ]
+  let response_frames = server.send_response(stream_id, response_headers, @utf8.encode(payload_text)) catch { error => { fail(error.to_string()); return } }
+  let client_events : Array[String] = []
+  let response_body = StringBuilder::StringBuilder()
+  for frame in response_frames {
+    let events = client.handle_frame(frame) catch { error => { fail(error.to_string()); return } }
+    for event in events {
+      match event {
+        @h2.Event::Headers(id, headers) => client_events.push("headers:" + id.to_string() + ":" + headers.length().to_string())
+        @h2.Event::Data(id, data) => {
+          client_events.push("data:" + id.to_string() + ":" + data.length().to_string())
+          response_body.write_string(@utf8.decode_lossy(data))
+        }
+        _ => ()
+      }
+    }
+  }
+  let snapshot = client.snapshot()
+  let stream_state = if snapshot.streams.length() > 0 {
+    match snapshot.streams[0].state {
+      @h2.StreamState::Open => "open"
+      @h2.StreamState::HalfClosedLocal => "half-closed-local"
+      @h2.StreamState::HalfClosedRemote => "half-closed-remote"
+      @h2.StreamState::ReservedLocal => "reserved-local"
+      @h2.StreamState::ReservedRemote => "reserved-remote"
+      @h2.StreamState::Closed => "closed"
+      @h2.StreamState::Idle => "idle"
+    }
+  } else {
+    "none"
+  }
+  let out : Map[String, Json] = Map([])
+  out["stream_id"] = @json.to_json(stream_id)
+  out["request_frames"] = @json.to_json(request_frames.length())
+  out["response_frames"] = @json.to_json(response_frames.length())
+  out["server_events"] = Json::array(server_events.map(Json::string))
+  out["client_events"] = Json::array(client_events.map(Json::string))
+  out["body"] = Json::string(response_body.to_string())
+  out["stream_state"] = Json::string(stream_state)
+  println(Json::object(out).stringify(indent=2))
+}
+
 fn command_h2_push(args : Array[String]) -> Unit {
   let path = if args.length() >= 3 { args[2] } else { "/asset.js" }
   let server = @h2.Connection::new(false)
@@ -313,7 +383,7 @@ fn command_bench(args : Array[String]) -> Unit {
 fn main {
   let args = @env.args()
   if args.length() < 2 {
-    fail("usage: moonhttp h1-parse FILE [--response] | h1-pipeline FILE [--response] | h2-frames FILE | h2-push [PATH] | hpack-encode NAME=VALUE... | hpack-decode HEX | bench [--streams N] [--bytes N]")
+    fail("usage: moonhttp h1-parse FILE [--response] | h1-pipeline FILE [--response] | h2-frames FILE | h2-push [PATH] | h2-exchange [PATH] [BODY] | hpack-encode NAME=VALUE... | hpack-decode HEX | bench [--streams N] [--bytes N]")
     return
   }
   match args[1] {
@@ -321,9 +391,10 @@ fn main {
     "h1-pipeline" => command_h1_pipeline(args)
     "h2-frames" => command_h2(args)
     "h2-push" => command_h2_push(args)
+    "h2-exchange" => command_h2_exchange(args)
     "hpack-encode" | "hpack-decode" => command_hpack(args)
     "bench" => command_bench(args)
-    "--help" | "-h" => println("moonhttp h1-parse|h1-pipeline|h2-frames|h2-push|hpack-encode|hpack-decode|bench")
+    "--help" | "-h" => println("moonhttp h1-parse|h1-pipeline|h2-frames|h2-push|h2-exchange|hpack-encode|hpack-decode|bench")
     _ => fail("unknown command: " + args[1])
   }
 }

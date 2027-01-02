@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/bench" @bench,
   "moonbitlang/core/env",
   "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "moonbitlang/x/fs",
   "moonbitlang/x/sys" @sys,

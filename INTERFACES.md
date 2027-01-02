@@ -259,3 +259,23 @@ H2（`@h2`）：
 - `Connection::send_data_stream(Int, Bytes, Bool) -> (Array[Frame], Int)`
 - `Connection::enable_auto_window_update() -> Unit`
 - `Connection` 新增字段：`local_goaway`、`auto_window_update`、`pending_settings_acks`、`continuation_promised`
+
+
+## v0.4.0 新增接口
+
+H1（`@h1`）：
+- `parse_response` 对 1xx/204/304 返回空 body，consumed 为头部结束偏移。
+
+H2（`@h2`）：
+- `Connection::send_headers(Int, Array[@h1.Header], Bool) -> Array[Frame]`
+- `Connection::send_request(Array[@h1.Header], Bytes) -> (Int, Array[Frame])`
+- `Connection::send_response(Int, Array[@h1.Header], Bytes) -> Array[Frame]`
+- `H2Error::Refused`；`Connection` 字段 `peer_max_concurrent_streams : Int?`
+- SETTINGS 标识：1=HEADER_TABLE_SIZE、2=ENABLE_PUSH、3=MAX_CONCURRENT_STREAMS、4=INITIAL_WINDOW_SIZE、5=MAX_FRAME_SIZE、6=MAX_HEADER_LIST_SIZE
+
+HPACK（`@hpack`）：
+- `encode_table_size_update(Int) -> Bytes`
+- `Encoder::set_table_size(Int) -> Bytes`（`Encoder.max_table_size` 现为可变）
+
+CLI：
+- `moonhttp h2-exchange [PATH] [BODY]`

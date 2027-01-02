@@ -1,5 +1,26 @@
 # MoonHTTP evidence
 
+## 0.4.0 迭代升级（2027-01-02）
+
+Toolchain: MoonBit 0.1.20261218 (6ec65ea 2026-12-18), Windows, wasm target（本地无可用 C 编译器；native 由 CI 双平台验证）。
+
+| Gate | Command | Result |
+|---|---|---|
+| Check | `moon check` | passed (0 errors) |
+| Tests (wasm target) | `moon test --target wasm -j 1` | **72/72 passed**（新增 `src/h1/h1_upgrade2_test.mbt` 2 条、`src/h2/h2_upgrade2_test.mbt` 4 条、`src/hpack/hpack_upgrade2_test.mbt` 2 条） |
+| WASM build | `bash web/build.sh` | passed, 106,934 bytes，NOTICE 已内嵌，`scripts/check_notice.py` 通过 |
+| WASM smoke | `node test/web_node_check.mjs` | passed |
+| v2 WASM 核心契约 | `node test/web_v2_node_check.mjs` | 7/7 passed |
+| v2 UI 契约 | `node test/web_v2_ui_check.mjs` | 7/7 passed |
+
+升级内容：
+- H2：`Connection::send_headers`（CONTINUATION 拆分 + END_STREAM）、`send_request`、`send_response`；`H2Error::Refused`。
+- SETTINGS：按 RFC 7540 修正标识映射（1 HEADER_TABLE_SIZE、3 MAX_CONCURRENT_STREAMS、5 MAX_FRAME_SIZE），`open_stream` 强制并发上限，`send_settings` 同步校验。
+- HPACK：`encode_table_size_update`、`Encoder::set_table_size`（`max_table_size` 可变并裁剪动态表）；Decoder 解码生成 `table-size` 事件。
+- H1：`parse_response` 对 1xx/204/304 返回空 body，consumed 停在头结束处。
+- CLI：`h2-exchange [PATH] [BODY]` 演示客户端请求 → 服务端处理 → 服务端响应 → 客户端事件的完整往返。
+- 修正:web/index.html 页脚归属文本不再包含外链 URL，满足离线 UI 契约测试。
+
 ## 0.3.0 迭代升级（2027-01-01）
 
 Toolchain: MoonBit 0.1.20261218 (6ec65ea 2026-12-18), Windows, wasm target（本地无可用 C 编译器；native 由 CI 双平台验证）。

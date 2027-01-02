@@ -38,6 +38,7 @@ pub(all) suberror H2Error {
   Compression
   InvalidSettings
   Closed
+  Refused
 }
 pub fn H2Error::equal(Self, Self) -> Bool
 pub fn H2Error::not_equal(Self, Self) -> Bool
@@ -66,6 +67,7 @@ pub(all) struct Connection {
   mut local_goaway : Bool
   mut auto_window_update : Bool
   mut pending_settings_acks : Int32
+  mut peer_max_concurrent_streams : Int32
 }
 pub fn Connection::enable_auto_window_update(Self) -> Unit
 pub fn Connection::goaway(Self, Int32, Int32, Bytes) -> Array[Frame] raise H2Error
@@ -75,6 +77,9 @@ pub fn Connection::open_stream(Self, Array[@h1.Header]) -> Int32 raise H2Error
 pub fn Connection::push_promise(Self, Int32, Array[@h1.Header]) -> Array[Frame] raise H2Error
 pub fn Connection::send_data(Self, Int32, Bytes, Bool) -> Array[Frame] raise H2Error
 pub fn Connection::send_data_stream(Self, Int32, Bytes, Bool) -> (Array[Frame], Int32) raise H2Error
+pub fn Connection::send_headers(Self, Int32, Array[@h1.Header], Bool) -> Array[Frame] raise H2Error
+pub fn Connection::send_request(Self, Array[@h1.Header], Bytes) -> (Int32, Array[Frame]) raise H2Error
+pub fn Connection::send_response(Self, Int32, Array[@h1.Header], Bytes) -> Array[Frame] raise H2Error
 pub fn Connection::send_settings(Self, Array[(Int32, UInt32)]) -> Array[Frame] raise H2Error
 pub fn Connection::snapshot(Self) -> ConnectionSnapshot
 pub fn Connection::take_frames(Self) -> Array[Frame]

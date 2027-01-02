@@ -428,7 +428,12 @@ pub fn parse_response(data : Bytes) -> (Response, Int) raise HttpError {
   if status < 100 || status > 599 { raise HttpError::InvalidLine }
   let reason = if parts.length() >= 3 { parts[2:].join(" ") } else { "" }
   let (headers, body_start) = parse_headers(data, line_end + 2)
-  let (body, consumed) = body_length(data, headers, body_start)
+  let no_body = status == 204 || status == 304 || (status >= 100 && status < 200)
+  let (body, consumed) = if no_body {
+    (b"", body_start)
+  } else {
+    body_length(data, headers, body_start)
+  }
   ({ status, reason, version: parts[0].to_owned(), headers, body }, consumed)
 }
 

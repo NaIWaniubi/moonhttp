@@ -142,7 +142,7 @@ test "goaway stops new streams on both peers" {
 
 test "settings frame queues an ACK and tracks pending acks" {
   let server = @h2.Connection::new(false)
-  let frames = server.send_settings([(1, 32768U)])
+  let frames = server.send_settings([(5, 32768U)])
   assert_eq(frames.length(), 1)
   assert_eq(frames[0].kind, @h2.FrameType::Settings)
   assert_eq(server.pending_settings_acks, 1)
